@@ -37,3 +37,4 @@ build/
 # 시험용 방송
 dev/
 __pycache__/
+.venv/
