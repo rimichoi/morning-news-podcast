@@ -2,17 +2,15 @@
 
 import {
     state,
-    getPlayingList,
-    getPlayingEpisode,
+    getPlayingIndex,
     getProgress,
     saveProgress,
     isFinished,
     saveCurrentProgress
 } from './store.js';
-import { getSource } from './sources.js';
 import { UI } from './dom.js';
 import { CONFIG } from './config.js';
-import { clamp, guessImageMime, formatDate } from './util.js';
+import { clamp, formatDate } from './util.js';
 import {
     updateRowStates,
     showPlayerControls,
@@ -24,45 +22,23 @@ import {
 
 function saveAndShowProgress() {
     saveCurrentProgress();
-    updateRowProgress(getPlayingEpisode());
+    updateRowProgress(state.playing);
 }
 
-/** 목록에서 클릭 시 호출. index는 활성(브라우징) 소스 목록 기준. */
-export async function playPodcast(index) {
-    if (index < 0 || index >= (state.cache[state.activeSourceId] || []).length) {
-        console.warn('Invalid episode index:', index);
-        return;
-    }
-    await playEpisodeAt(state.activeSourceId, index);
-}
-
-/**
- * 특정 소스의 index 회차를 재생. 이전/다음·자동 다음재생도 재생 소스를 기준으로 이 함수를 호출한다.
- */
-export async function playEpisodeAt(sourceId, index) {
-    const list = state.cache[sourceId] || [];
-    if (index < 0 || index >= list.length) return;
-
+export async function playEpisode(episode) {
     // 같은 회차를 다시 누르면 재생/일시정지 토글
-    if (sourceId === state.playingSourceId && index === state.playingIndex) {
-        if (UI.audioPlayer.paused && isFinished(getProgress(list[index]))) {
+    if (episode.id === state.playing?.id) {
+        if (UI.audioPlayer.paused && isFinished(getProgress(episode))) {
             UI.audioPlayer.currentTime = 0;
         }
         await togglePlayback();
         return;
     }
 
-    const episode = list[index];
-    if (!episode.audioUrl) {
-        showError('오디오 URL이 없습니다.');
-        return;
-    }
-
     // 다른 회차로 넘어가기 전에 지금까지 듣던 회차 위치를 저장(이어듣기 정확도)
     saveAndShowProgress();
 
-    state.playingSourceId = sourceId;
-    state.playingIndex = index;
+    state.playing = episode;
     updateRowStates();
 
     // 하단 바를 즉시 표시(프로그램/일자) + 진행 상태 초기화 + 버퍼링 스피너
@@ -103,7 +79,7 @@ export async function playEpisodeAt(sourceId, index) {
         if (error.name === 'AbortError') return;
         console.error('Play error:', error);
         setBuffering(false);
-        showError(`재생할 수 없습니다: ${error.message}`, () => playEpisodeAt(sourceId, index));
+        showError(`재생할 수 없습니다: ${error.message}`, () => playEpisode(episode));
         updateRowStates();
     }
 }
@@ -123,23 +99,15 @@ export async function togglePlayback() {
     }
 }
 
-export async function playPrevious() {
-    // 재생 중인 소스 목록 기준. 목록은 최신순이라 이전(=더 과거) 회차 = index + 1
-    if (state.playingSourceId == null) return;
-    const target = state.playingIndex + 1;
-    if (target >= 0 && target < getPlayingList().length) {
-        await playEpisodeAt(state.playingSourceId, target);
-    }
+/** 목록은 최신순이라 이전(더 과거) 날짜는 +1, 다음(더 최신) 날짜는 -1 */
+async function playNeighbor(offset) {
+    const index = getPlayingIndex();
+    const target = index < 0 ? null : state.episodes[index + offset];
+    if (target) await playEpisode(target);
 }
 
-export async function playNext() {
-    // 다음(=더 최신) 회차 = index - 1
-    if (state.playingSourceId == null) return;
-    const target = state.playingIndex - 1;
-    if (target >= 0 && target < getPlayingList().length) {
-        await playEpisodeAt(state.playingSourceId, target);
-    }
-}
+export const playPrevious = () => playNeighbor(1);
+export const playNext = () => playNeighbor(-1);
 
 /** 현재 위치에서 delta초 만큼 스킵 (음수=되감기) */
 export function skipBy(delta) {
@@ -166,16 +134,11 @@ export function toggleSpeed() {
 
 function updateMediaMetadata(episode) {
     if (!('mediaSession' in navigator)) return;
-    const source = getSource(episode.sourceId);
-    const artwork = episode.artwork
-        ? [{ src: episode.artwork, sizes: '512x512', type: guessImageMime(episode.artwork) }]
-        : [{ src: 'icon.png', sizes: '512x512', type: 'image/png' }];
-
     navigator.mediaSession.metadata = new MediaMetadata({
-        title: source ? source.label : '아침뉴스',
+        title: '출근길 방송',
         artist: formatDate(episode.dateISO),
-        album: episode.title || '아침뉴스',
-        artwork
+        album: episode.title,
+        artwork: [{ src: 'icon.png', sizes: '512x512', type: 'image/png' }]
     });
 }
 
@@ -220,8 +183,7 @@ function handleAudioTimeUpdate() {
     }
 
     const now = Date.now();
-    const playing = getPlayingEpisode();
-    if (playing && now - state.lastSaveTime > CONFIG.PROGRESS_SAVE_INTERVAL) {
+    if (state.playing && now - state.lastSaveTime > CONFIG.PROGRESS_SAVE_INTERVAL) {
         state.lastSaveTime = now;
         saveAndShowProgress();
     }
@@ -229,18 +191,13 @@ function handleAudioTimeUpdate() {
 
 async function handleAudioEnded() {
     try {
-        const finished = getPlayingEpisode();
+        const finished = state.playing;
         if (finished && UI.audioPlayer.duration) {
             saveProgress(finished, UI.audioPlayer.duration, UI.audioPlayer.duration);
             updateRowProgress(finished);
         }
-        // 자동 다음재생(재생 소스의 더 최신 회차). 없으면 정지.
-        const nextIndex = state.playingIndex - 1;
-        if (state.playingSourceId != null && nextIndex >= 0 && nextIndex < getPlayingList().length) {
-            await playEpisodeAt(state.playingSourceId, nextIndex);
-        } else {
-            updateRowStates();
-        }
+        updateRowStates();
+        await playNext();
     } catch (error) {
         console.error('Audio ended error:', error);
     }
@@ -248,12 +205,10 @@ async function handleAudioEnded() {
 
 function handleAudioError() {
     // 네트워크/디코드 오류 등. 재시도 버튼과 함께 안내.
-    const playing = getPlayingEpisode();
+    const { playing } = state;
     setBuffering(false);
     if (playing) {
-        showError('재생 중 오류가 발생했습니다. 다시 시도해 주세요.', () =>
-            playEpisodeAt(playing.sourceId, state.playingIndex)
-        );
+        showError('재생 중 오류가 발생했습니다. 다시 시도해 주세요.', () => playEpisode(playing));
     }
 }
 

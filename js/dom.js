@@ -8,7 +8,6 @@ export function initUI() {
         error: document.getElementById('error'),
         errorMessage: document.getElementById('errorMessage'),
         errorRetry: document.getElementById('errorRetry'),
-        tabs: document.getElementById('tabs'),
         podcastList: document.getElementById('podcastList'),
         audioPlayer: document.getElementById('audioPlayer'),
         playerControls: document.getElementById('playerControls'),

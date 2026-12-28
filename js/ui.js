@@ -2,36 +2,21 @@
 
 import {
     state,
-    getEpisodes,
+    getPlayingIndex,
     getProgress,
     getProgressPercent,
-    isFinished,
-    isActiveSourcePlaying
+    isFinished
 } from './store.js';
-import { SOURCES, getSource } from './sources.js';
 import { UI } from './dom.js';
 import { ICONS, CONFIG } from './config.js';
 import { escapeHtml, formatDate, formatTime } from './util.js';
 
-// --- 목록/탭 ---
-
-export function renderTabs() {
-    UI.tabs.innerHTML = '';
-    SOURCES.forEach((source) => {
-        const btn = document.createElement('button');
-        btn.className = 'tab' + (source.id === state.activeSourceId ? ' active' : '');
-        btn.dataset.sourceId = source.id;
-        btn.textContent = source.label;
-        btn.setAttribute('role', 'tab');
-        btn.setAttribute('aria-selected', String(source.id === state.activeSourceId));
-        UI.tabs.appendChild(btn);
-    });
-}
+// --- 목록 ---
 
 export function renderPodcasts() {
     UI.podcastList.innerHTML = '';
 
-    getEpisodes().forEach((episode, index) => {
+    state.episodes.forEach((episode, index) => {
         const li = document.createElement('li');
         li.className = 'podcast-item';
         li.dataset.index = String(index);
@@ -68,8 +53,8 @@ function progressHTML(episode) {
 }
 
 export function updateRowProgress(episode) {
-    if (!episode || episode.sourceId !== state.activeSourceId) return;
-    const index = getEpisodes().findIndex((e) => e.id === episode.id);
+    if (!episode) return;
+    const index = state.episodes.findIndex((e) => e.id === episode.id);
     const slot = UI.podcastList.querySelector(`.podcast-item[data-index="${index}"] .episode-progress`);
     if (slot) slot.innerHTML = progressHTML(episode);
 }
@@ -77,13 +62,13 @@ export function updateRowProgress(episode) {
 /** 목록 행 + 하단 재생/일시정지 버튼을 현재 재생 상태에 맞춰 동기화 */
 export function updateRowStates() {
     const items = UI.podcastList.children;
-    const activePlaying = isActiveSourcePlaying();
+    const playingIndex = getPlayingIndex();
     const playing = !UI.audioPlayer.paused;
 
     for (let i = 0; i < items.length; i++) {
         const li = items[i];
         const btn = li.querySelector('.play-button');
-        const isThis = activePlaying && i === state.playingIndex;
+        const isThis = i === playingIndex;
         const showPause = isThis && playing;
 
         li.classList.toggle('playing', isThis);
@@ -110,8 +95,7 @@ export function showPlayerControls(episode) {
 }
 
 export function updatePlayerBar(episode) {
-    const source = getSource(episode.sourceId);
-    UI.currentProgram.textContent = source ? source.label : '아침뉴스';
+    UI.currentProgram.textContent = '출근길 방송';
     UI.currentDate.textContent = formatDate(episode.dateISO);
 }
 

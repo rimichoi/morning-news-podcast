@@ -1,4 +1,4 @@
-const CACHE_NAME = 'morning-news-v12';
+const CACHE_NAME = 'morning-news-v13';
 const urlsToCache = [
     './index.html',
     './manifest.json',
@@ -11,16 +11,11 @@ const urlsToCache = [
     './js/config.js',
     './js/util.js',
     './js/dom.js',
-    './js/sources.js',
+    './js/episodes.js',
     './js/store.js',
     './js/ui.js',
     './js/player.js'
 ];
-
-// 목록 API 호스트 (네트워크 우선, 실패 시 캐시).
-// 주의: MBC(miniapi.imbc.com)는 JSONP(<script>, no-cors)라 응답이 opaque로 들어와
-// 캐시에 저장되지 않는다 → 오프라인 폴백은 실제로는 CORS를 허용하는 SBS(apis.sbs.co.kr)에만 적용된다.
-const API_HOSTS = ['miniapi.imbc.com', 'apis.sbs.co.kr'];
 
 self.addEventListener('install', (event) => {
     event.waitUntil(
@@ -48,12 +43,6 @@ function networkFirst(request) {
 self.addEventListener('fetch', (event) => {
     const url = new URL(event.request.url);
     const isSameOrigin = url.origin === self.location.origin;
-
-    // 목록 API: 네트워크 우선 + 캐시 폴백
-    if (API_HOSTS.includes(url.hostname)) {
-        event.respondWith(networkFirst(event.request));
-        return;
-    }
 
     // 앱 리소스(동일 출처): 네트워크 우선 + 캐시 폴백
     if (isSameOrigin) {

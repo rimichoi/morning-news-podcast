@@ -33,3 +33,7 @@ build/
 
 # custom
 .git_push
+
+# 시험용 방송
+dev/
+__pycache__/

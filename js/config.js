@@ -1,15 +1,14 @@
 // 앱 전역 상수
 
 export const CONFIG = {
+    EPISODES_BASE: './dev/',
     SPEEDS: [1.0, 1.25, 1.5, 2.0],
     PROGRESS_SAVE_INTERVAL: 5000,
     MIN_RESUME_TIME: 3,
-    // 끝 클로징 음악에서 멈춰도 다 들은 것으로 친다
-    FINISHED_REMAINING: 30,
-    JSONP_CALLBACK: '__itemlist',
-    JSONP_TIMEOUT: 15000,
+    // 마지막 기사가 1분이라 끝에서 몇 초만 봐준다
+    FINISHED_REMAINING: 3,
     SKIP_SECONDS: 15,
-    DEFAULT_SPEED: 1.25,
+    DEFAULT_SPEED: 1.0,
     SPEED_KEY: 'app_speed',
     THEME_KEY: 'app_theme'
 };
