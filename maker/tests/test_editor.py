@@ -62,6 +62,11 @@ class Rank(unittest.TestCase):
         got = editor.rank(self.news + dev, [], FakeAsk(picks(('A1', ['B1'])), picks(('A1', ['B1']), ('A2', []))))
         self.assertEqual([(p.article.id, p.solo) for p in got if p.article.kind == 'dev'], [('zdnet1', False), ('zdnet2', False)])
 
+    def test_dev_is_told_what_news_took(self):
+        ask = FakeAsk(picks(('A1', ['B1'])), NONE)
+        editor.rank(self.news + [article(1, 'zdnet')], [], ask)
+        self.assertIn('sbs 제목 1\n', ask.prompts[1].split('<이미 고른 기사>\n')[1])
+
     def test_past_event_is_excluded(self):
         ask = FakeAsk(NONE, NONE)
         editor.rank(self.news, ['sbs 제목 1', '어제 다른 사건'], ask)
@@ -93,6 +98,11 @@ class Write(unittest.TestCase):
     def test_speech_has_no_digits_or_latin(self):
         self.assert_rewritten({'speech': FILL + '18개'}, '18')
         self.assert_rewritten({'speech': FILL + 'AI'}, 'AI')
+
+    def test_big_native_numbers_are_rejected(self):
+        # 음성 엔진이 일흔한 명을 '이르는 한 명'으로 읽는다
+        self.assert_rewritten({'speech': FILL + '모두 일흔한 명입니다.'}, '일흔한')
+        self.assertIsNotNone(editor.write(self.pick, FakeAsk({**GOOD, 'speech': FILL + '모두 스물세 명입니다.'})))
 
     def test_length_is_checked(self):
         self.assert_rewritten({'speech': '짧습니다.'}, '5자')
