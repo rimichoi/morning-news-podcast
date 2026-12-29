@@ -12,8 +12,6 @@ import { UI } from './dom.js';
 import { ICONS, CONFIG } from './config.js';
 import { escapeHtml, formatDate, formatTime, todayId } from './util.js';
 
-// --- 목록 ---
-
 export function renderPodcasts() {
     UI.podcastList.innerHTML = '';
 
@@ -66,17 +64,14 @@ export function toggleArticles(episode) {
 
 export function updateNotice() {
     const weekend = [0, 6].includes(new Date().getDay());
-    UI.notice.textContent = weekend ? '주말에는 방송이 없습니다' : '오늘 방송이 아직 없습니다';
+    UI.notice.textContent = weekend ? '주말에는 방송이 없습니다' : '오늘 방송이 없습니다';
     UI.notice.hidden = state.episodes[0]?.id === todayId();
 }
-
-// --- 잠금 ---
 
 export function showLock() {
     state.episodes = [];
     UI.podcastList.innerHTML = '';
     UI.notice.hidden = true;
-    UI.loading.classList.remove('active');
     UI.lock.hidden = false;
 }
 
@@ -136,7 +131,6 @@ export function updateRowStates() {
 
 // --- 플레이어 바 ---
 
-/** 목록과 재생 바에 지금 듣는 기사를 보인다 */
 export function updateArticle() {
     const { playing } = state;
     const index = playing ? getArticleIndex() : -1;

@@ -5,7 +5,7 @@ rm -rf $app/dev; $here/../maker/.venv/bin/python $here/fixture.py $app/dev || ex
 python3 $here/serve.py $port $app & server=$!
 trap "kill $server" EXIT
 sleep 1
-out=$(sed "s#__URL__#http://localhost:$port/index.html#; s#__SERVER__#http://127.0.0.1:$port#" $here/app.mjs | ego-browser nodejs 2>&1)
+out=$(sed "s#__URL__#http://localhost:$port/index.html#; s#__SERVER__#http://127.0.0.1:$port#" $here/app.mjs | ego-browser nodejs 2>&1); code=$?
 print -r -- "$out"
 print -r -- 'const t = await useTaskSpace("출근길 방송 시험"); await t.finish({ keep: [] });' | ego-browser nodejs > /dev/null 2>&1
-print -r -- "$out" | grep -q '^PASS' && ! print -r -- "$out" | grep -qE '^(FAIL|ERROR)'
+(( code == 0 )) && print -r -- "$out" | grep -q '^PASS' && ! print -r -- "$out" | grep -qE '^(FAIL|ERROR)'

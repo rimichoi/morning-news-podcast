@@ -67,6 +67,9 @@ try {
   ok("열쇠가 없으면 음성을 받지 않는다", (await page.evaluate(() => performance.getEntriesByType("resource").filter((e) => e.name.endsWith(".enc")).length)) === 0, 0);
   await page.click("#showPassphrase", { label: "암호 보기" });
   ok("암호 보기", (await page.evaluate(() => document.getElementById("passphrase").type)) === "text", null);
+  await page.evaluate(() => document.getElementById("refreshBtn").click());
+  await until(() => performance.getEntriesByType("resource").some((e) => e.name.endsWith(".enc")), undefined, 1500).catch(() => {});
+  ok("암호 전에 새로고침해도 오류가 없다", !(await shown("#error")) && (await shown("#lock")), await text("#errorMessage"));
   await enter("wrong-pass");
   await until(() => document.getElementById("lockMessage").textContent.includes("맞지"));
   ok("틀린 암호", (await text("#lockMessage")) === "암호가 맞지 않습니다" && (await shown("#lock")), await text("#lockMessage"));
@@ -210,6 +213,11 @@ try {
   const list = await page.evaluate(() => { const li = document.querySelector(".podcast-item"); return { id: li.dataset.id, open: li.classList.contains("open"), others: document.querySelectorAll(".podcast-item.open").length, rows: [...li.querySelectorAll(".article")].map((a) => [a.querySelector(".article-button").textContent.trim(), a.querySelector(".article-source").textContent.trim(), a.querySelector("a").href]) }; });
   ok("최신 방송만 펼쳐 있다", list.open && list.others === 1, list.others);
   ok("제목, 출처, 원문 링크", list.rows.length === 5 && list.rows.every(([t, s, u], n) => t === `${list.id} 기사 ${n + 1}` && s === (n === 4 ? "ZDNet 코리아" : n === 3 ? "SBS 단독 확인" : "SBS") && u === `https://example.com/${list.id}/${n + 1}`), list.rows);
+  await use("index=quote");
+  await page.click("#refreshBtn", { label: "새로고침" });
+  await until(() => !document.querySelector(".article-link").href.endsWith("/1"));
+  ok("주소의 큰따옴표가 링크를 벗어나지 않는다", (await page.evaluate(() => document.querySelector(".article-link").getAttribute("onclick"))) === null, await page.evaluate(() => document.querySelector(".article-link").getAttributeNames()));
+  await use();
   await pressArticle(0, 2);
   ok("멈춘 상태에서 3번째 기사", await playsAt(0, 120), await audio());
   await pressArticle(0, 3);
@@ -251,7 +259,7 @@ try {
   await use("index=without-today");
   await page.click("#refreshBtn", { label: "새로고침" });
   await until(() => document.querySelectorAll(".podcast-item").length === 9);
-  ok("오늘 방송이 없으면 알린다", (await text("#notice")) === "오늘 방송이 아직 없습니다" && (await shown("#notice")), await text("#notice"));
+  ok("오늘 방송이 없으면 알린다", (await text("#notice")) === ([0, 6].includes(new Date().getDay()) ? "주말에는 방송이 없습니다" : "오늘 방송이 없습니다") && (await shown("#notice")), await text("#notice"));
   await playRow(0);
   await seek(100);
   const yesterday = await page.evaluate(() => document.querySelector(".podcast-item.playing").dataset.id);
@@ -286,6 +294,7 @@ try {
   await until(() => { const a = document.getElementById("audioPlayer"); return !a.paused && a.currentTime > 3; });
   ok("나중에 누른 방송만 재생된다", (await playingRow()) === 6 && (await row(5)).width === null, [await playingRow(), await row(5)]);
   await use();
+  while ((await audio()).rate !== 1.5) await page.click("#speedBtn", { label: "배속 변경" });
   await page.evaluate(() => { const play = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = function () { HTMLMediaElement.prototype.play = play; return Promise.reject(new DOMException("막힘", "NotAllowedError")); }; });
   await press(4);
   await until(() => document.getElementById("audioPlayer").readyState >= 2 && !document.getElementById("playPauseBtn").classList.contains("buffering"));
@@ -293,6 +302,7 @@ try {
   await page.click("#playPauseBtn", { label: "재생" });
   await until(() => !document.getElementById("audioPlayer").paused && document.getElementById("audioPlayer").currentTime > 0.3);
   ok("한 번 더 누르면 재생된다", (await playingRow()) === 4, await playingRow());
+  ok("막힌 뒤에도 배속이 맞다", (await audio()).rate === 1.5, await audio());
   await use("down=1");
   await press(8);
   await until(() => document.getElementById("error").offsetHeight > 0);
@@ -320,6 +330,20 @@ try {
     ok(name, (await audio()).t > 0.3, await audio());
     await use();
   };
+  await fresh();
+  const spoil = (i) => page.evaluate(async (i) => { const c = await caches.open("episodes-v1"); const file = document.querySelector(`.podcast-item[data-index="${i}"]`).dataset.id + ".enc"; const base = (await c.keys())[0].url.replace(/[^/]+$/, ""); await c.put(base + file, new Response("깨진 음성입니다 깨진 음성입니다")); }, i);
+  await spoil(3);
+  await playRow(3).catch(() => {});
+  ok("받아 둔 음성이 깨졌으면 다시 받는다", (await audio()).t > 0.3, await text("#errorMessage"));
+  await page.evaluate(() => { window.put = Cache.prototype.put; Cache.prototype.put = () => Promise.reject(new DOMException("꽉 참", "QuotaExceededError")); });
+  await playRow(4).catch(() => {});
+  ok("저장할 자리가 없어도 재생된다", (await playingRow()) === 4 && (await audio()).t > 0.3, await text("#errorMessage"));
+  await page.evaluate(() => { Cache.prototype.put = window.put; });
+  await use("index=broken");
+  await page.click("#refreshBtn", { label: "새로고침" });
+  await until(() => !document.getElementById("loading").classList.contains("active"));
+  ok("깨진 목록을 받으면 받아 둔 목록을 쓴다", (await page.evaluate(() => document.querySelectorAll(".podcast-item").length)) === 10 && !(await shown("#error")), await text("#errorMessage"));
+  await use();
   await fresh();
   await offline("첫 방문 뒤 끊겨도 받아 둔 방송이 재생된다");
   await page.reload();

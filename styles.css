@@ -3,7 +3,6 @@
     color-scheme: light;
     --bg: #f2f2f7;
     --surface: #ffffff;
-    --surface-2: #e4e4ea;
     --text: #111114;
     --text-muted: #6e6e73;
     --border: #e5e5ea;
@@ -24,7 +23,6 @@
         color-scheme: dark;
         --bg: #000000;
         --surface: #1c1c1e;
-        --surface-2: #2c2c2e;
         --text: #f2f2f7;
         --text-muted: #98989f;
         --border: #38383a;
@@ -46,7 +44,6 @@
     color-scheme: dark;
     --bg: #000000;
     --surface: #1c1c1e;
-    --surface-2: #2c2c2e;
     --text: #f2f2f7;
     --text-muted: #98989f;
     --border: #38383a;
@@ -209,7 +206,6 @@ body {
     opacity: 0.85;
 }
 
-/* ===== Lock ===== */
 .lock {
     background: var(--surface);
     border-radius: 14px;
@@ -351,7 +347,6 @@ body {
     transform: rotate(180deg);
 }
 
-/* ===== Articles ===== */
 .articles {
     list-style: none;
     margin: 0 16px;

@@ -1,5 +1,3 @@
-// 엔트리: 초기화 · 목록 로드 · 이벤트 연결
-
 import { initUI, UI } from './dom.js';
 import { state } from './store.js';
 import { loadEpisodes, fetchIndex, audioUrlFor, releaseAudio, pruneStored } from './episodes.js';
@@ -32,6 +30,10 @@ import {
 } from './player.js';
 
 async function loadPodcasts() {
+    if (!hasKey()) {
+        showLock();
+        return;
+    }
     if (state.loading) return;
     state.loading = true;
 
@@ -154,8 +156,7 @@ async function init() {
         loadPersistedSpeed();
         setupEventListeners();
         initPlayer();
-        if (hasKey()) await loadPodcasts();
-        else showLock();
+        await loadPodcasts();
         await registerServiceWorker();
     } catch (error) {
         console.error('Initialization error:', error);

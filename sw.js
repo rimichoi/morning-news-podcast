@@ -1,4 +1,4 @@
-const CACHE_NAME = 'morning-news-v14';
+const CACHE_NAME = 'morning-news-v15';
 // js/config.js 의 EPISODES_CACHE. 받아 둔 방송이라 앱을 업데이트해도 지우지 않는다
 const EPISODES_CACHE = 'episodes-v1';
 const urlsToCache = [

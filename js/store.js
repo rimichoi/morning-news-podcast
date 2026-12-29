@@ -20,12 +20,10 @@ export const state = {
     scrubbing: false
 };
 
-/** 재생 중인 방송의 목록 위치. 없으면 -1 */
 export function getPlayingIndex() {
     return state.episodes.findIndex((e) => e.id === state.playing?.id);
 }
 
-/** 듣고 있는 기사의 번호 */
 export function getArticleIndex() {
     const { currentTime } = UI.audioPlayer;
     // 탐색한 뒤의 위치가 시작 시각보다 조금 앞설 수 있다

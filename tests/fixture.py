@@ -43,3 +43,7 @@ index('all', episodes)
 index('without-today', episodes[1:])
 index('newest-three', episodes[:3])
 index('other-pass', episodes, OTHER)
+quote = json.loads(json.dumps(episodes))
+quote[0]['items'][0]['url'] = 'https://example.com/"onclick="window.hit=1'
+index('quote', quote)
+(out / 'broken.enc').write_bytes(b'<html>login</html>')

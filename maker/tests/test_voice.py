@@ -39,6 +39,11 @@ class Matches(unittest.TestCase):
         self.assertTrue(voice.matches(script, DISPLAY + ' 모두 육십 두 명입니다.'))
         self.assertFalse(voice.matches(script, DISPLAY + ' 모두 육십 세 명입니다.'))
 
+    def test_accepts_digit_by_digit_reading(self):
+        script = Script('제목', DISPLAY + ' 코로나19 이전입니다.', SPEECH + ' 코로나 일구 이전입니다.')
+        self.assertTrue(voice.matches(script, script.display))
+        self.assertTrue(voice.matches(script, DISPLAY + ' 코로나 일구 이전입니다.'))
+
     def test_accepts_digits_when_display_has_words(self):
         script = Script('제목', DISPLAY.replace('12개에서', '열두 개에서'), SPEECH)
         self.assertTrue(voice.matches(script, DISPLAY))
@@ -47,6 +52,22 @@ class Matches(unittest.TestCase):
         self.assertFalse(voice.matches(SCRIPT, DISPLAY.replace('18개', '13개')))
         self.assertFalse(voice.matches(SCRIPT, DISPLAY.replace('8,469', '8,496')))
         self.assertFalse(voice.matches(SCRIPT, DISPLAY.replace('12개에서 18개', '열 개에서 열 개')))
+
+    def test_rejects_swapped_numbers(self):
+        self.assertFalse(voice.matches(SCRIPT, DISPLAY.replace('12개에서 18개', '18개에서 12개')))
+        tail = ' 출구는 {}개에서 {}개로 늘어 이용자가 오갑니다.'
+        script = Script('제목', DISPLAY + tail.format(2, 5), SPEECH + tail.format('두 ', '다섯 '))
+        self.assertTrue(voice.matches(script, script.display))
+        self.assertFalse(voice.matches(script, DISPLAY + tail.format(5, 2)))
+
+    def test_rejects_lost_or_added_negation(self):
+        script = Script('제목', DISPLAY + ' 요금은 올리지 않습니다.', SPEECH + ' 요금은 올리지 않습니다.')
+        self.assertTrue(voice.matches(script, script.display))
+        self.assertFalse(voice.matches(script, script.display.replace('올리지 않습니다', '올립니다')))
+        self.assertFalse(voice.matches(SCRIPT, DISPLAY.replace('줄어듭니다', '줄지 않습니다')))
+
+    def test_rejects_extra_number(self):
+        self.assertFalse(voice.matches(SCRIPT, DISPLAY.replace('새 노선은', '새 노선 7개는')))
 
     def test_rejects_missing_sentence(self):
         for sentence in ('시는 예산 1조 136억 원을 씁니다.', '새 노선은 내년 3월부터 달립니다.', 'SBS 보도입니다.'):
@@ -61,19 +82,25 @@ class Matches(unittest.TestCase):
 
 
 class Speak(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / 'a.wav'
+
     def test_retries_until_heard_right(self):
         heard = ['엉뚱한 말', DISPLAY]
-        got = voice.speak('a', SCRIPT, lambda text, path: (heard.pop(0), 61.5), Path('/none/a.wav'))
-        self.assertEqual(got, Clip('a', Path('/none/a.wav'), 61.5))
+        got = voice.speak('a', SCRIPT, lambda text, path: path.touch() or (heard.pop(0), 61.5), self.path)
+        self.assertEqual(got, Clip('a', self.path, 61.5))
+        self.assertEqual([p.name for p in self.path.parent.iterdir()], ['a.wav'])
 
     def test_reads_speech_not_display(self):
         said = []
-        voice.speak('a', SCRIPT, lambda text, path: said.append(text) or (DISPLAY, 1), Path('/none/a.wav'))
+        voice.speak('a', SCRIPT, lambda text, path: path.touch() or said.append(text) or (DISPLAY, 1), self.path)
         self.assertEqual(said, [SPEECH])
 
     def test_three_failures_return_none(self):
         calls = []
-        self.assertIsNone(voice.speak('a', SCRIPT, lambda *a: calls.append(1) or ('엉뚱한 말', 1), Path('/none/a.wav')))
+        self.assertIsNone(voice.speak('a', SCRIPT, lambda *a: calls.append(1) or ('엉뚱한 말', 1), self.path))
         self.assertEqual(len(calls), 3)
 
 
@@ -162,6 +189,8 @@ class Engine(unittest.TestCase):
             with self.assertRaises(TimeoutError):
                 e.say('가', Path('/none/a.wav'))
             self.assertEqual(log.read_text(), 'xx')
+            # 늦게 온 답을 다음 기사의 답으로 읽지 않는다
+            self.assertIsNone(e.process)
 
 
 if __name__ == '__main__':

@@ -10,7 +10,7 @@ STATE = Path.home() / 'Library/Application Support/morning-brief'
 
 class Feed(NamedTuple):
     source: str
-    kind: str   # news | dev
+    kind: str
     base: bool  # 대본의 근거가 되는 매체인지. 아니면 비교에만 쓴다
     url: str
     # 하루 두세 건만 올리는 매체는 며칠 지난 글도 쓴다
@@ -35,5 +35,4 @@ FEEDS = [
     Feed('aitimes', 'dev', False, 'https://www.aitimes.com/rss/allArticle.xml'),
 ]
 
-# 대본의 근거가 되는 매체를 앱과 대본에서 부르는 이름
 SOURCE_NAMES = {'sbs': 'SBS', 'zdnet': 'ZDNet 코리아', 'yozm': '요즘IT', 'tech42': '테크42'}

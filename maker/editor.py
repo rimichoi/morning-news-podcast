@@ -1,4 +1,3 @@
-"""Claude 로 기사를 고르고, 대본을 쓰고, 원문과 대조한다."""
 import json
 import re
 import subprocess
@@ -6,12 +5,15 @@ from dataclasses import dataclass
 
 from maker.config import SOURCE_NAMES
 from maker.feeds import Article
+from maker.files import load, save
 
 TIMEOUT = 300
 REWRITES = 2
 # 초당 약 9.6자라 한 기사가 40초 안팎이다
 SPEECH_LENGTH = (330, 440)
 COPY_LIMIT = 20
+# 마침표 하나나 흔한 낱말은 어느 원문에나 있다
+EVIDENCE_MIN = 10
 # 음성 엔진이 서른 이상의 고유어 숫자를 뭉개서 읽는다
 BIG_NATIVE = re.compile(r'(?:서른|마흔|쉰|예순|일흔|여든|아흔)(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉)?(?= )')
 MAX_PICKS = {'news': 20, 'dev': 16}
@@ -114,7 +116,7 @@ reason 에는 고른 이유를 한 문장으로 적는다. {DATA_NOTICE}
 {''.join(f"{p.article.title}{chr(10)}" for p in taken)}</이미 고른 기사>'''
     for last in (False, True):
         rows = ask(prompt, PICKS)['picks']
-        unknown = [i for r in rows for i in [r['id'], *r['matched']] if i not in (base if i == r['id'] else others)]
+        unknown = [r['id'] for r in rows if r['id'] not in base] + [m for r in rows for m in r['matched'] if m not in others]
         if not unknown:
             break
         if last:
@@ -126,7 +128,6 @@ reason 에는 고른 이유를 한 문장으로 적는다. {DATA_NOTICE}
 
 
 def rank(articles, past_titles, ask):
-    """방송에 쓸 순서. 시사는 다른 언론사에도 나온 기사, SBS 단독 기사, 상한을 넘은 정치 기사 순이다."""
     news = sorted(_rank_kind('news', [a for a in articles if a.kind == 'news'], past_titles, ask), key=lambda p: p.solo)
     extra = [p for p in news if p.area == '정치'][POLITICS_MAX:]
     news = [p for p in news if p not in extra] + extra
@@ -143,6 +144,10 @@ def _sources(pick):
 
 def _squeeze(text):
     return re.sub(r'\s+', ' ', text)
+
+
+def _letters(text):
+    return re.sub(r'[^가-힣A-Za-z0-9]', '', text)
 
 
 def _copied(text, pick):
@@ -201,16 +206,18 @@ def write(pick, ask, feedback=()):
 
 
 def verify(pick, script, ask, record):
-    """틀린 점 목록. 문장마다의 근거는 record 파일에 쌓는다."""
     answer = ask(f'''방송 대본이 원문과 맞는지 문장마다 검사하라. 대본을 쓴 사람과 다른 눈으로 틀린 점을 찾는 것이 일이다.
 - sentences: <읽을 글>의 모든 문장을 차례로 적는다. evidence 에는 근거가 되는 원문 문장을 한 글자도 바꾸지 말고 옮긴다. 한 문장이면 충분하다.
 - 숫자, 이름, 날짜, 인과관계, 누가 말했는지가 기준 기사와 다르거나 원문에 없으면 ok 를 false 로 하고 problem 에 무엇이 다른지 적는다.
 - 숫자·이름·날짜가 비교 기사와 서로 다른 경우도 ok 를 false 로 한다.
 - "약", "넘는"을 붙여 어림한 수는 원문 수와 어긋나지 않으면 맞는 것으로 본다.
 - 맞으면 ok 는 true, problem 은 빈 문자열이다.
-- mismatches: <읽을 글>과 <표기>의 숫자, 이름, 내용이 다른 곳. 숫자와 영문을 한글로 풀어 쓴 차이는 적지 않는다. 없으면 빈 배열.
+- mismatches: <읽을 글>과 <표기>의 숫자, 이름, 내용이 다른 곳, 그리고 <제목>이 기준 기사의 사실과 다른 곳. 숫자와 영문을 한글로 풀어 쓴 차이와 제목에서 줄인 표현은 적지 않는다. 없으면 빈 배열.
 {DATA_NOTICE}
 
+<제목>
+{script.title}
+</제목>
 <읽을 글>
 {script.speech}
 </읽을 글>
@@ -219,14 +226,13 @@ def verify(pick, script, ask, record):
 </표기>
 {_sources(pick)}''', CHECK)
     texts = [_squeeze(f'{a.title} {a.body}') for a in [pick.article, *pick.matched]]
-    problems = []
+    checked = _letters(''.join(s['sentence'] for s in answer['sentences']))
+    problems = [f'대조하지 않은 문장이다: {s}' for s in re.split(r'(?<=[.?!])\s+', script.speech) if _letters(s) not in checked]
     for s in answer['sentences']:
         if not s['ok']:
             problems.append(s['problem'] or s['sentence'])
-        elif not (evidence := _squeeze(s['evidence']).strip()) or not any(evidence in t for t in texts):
+        elif len(evidence := _squeeze(s['evidence']).strip()) < EVIDENCE_MIN or not any(evidence in t for t in texts):
             problems.append(f'근거로 든 문장이 원문에 없다: {s["sentence"]}')
     problems += answer['mismatches']
-    history = json.loads(record.read_text(encoding='utf-8')) if record.exists() else []
-    history.append({'id': pick.article.id, 'url': pick.article.url, 'speech': script.speech, **answer, 'problems': problems})
-    record.write_text(json.dumps(history, ensure_ascii=False, indent=1), encoding='utf-8')
+    save(record, [*load(record, []), {'id': pick.article.id, 'url': pick.article.url, 'speech': script.speech, **answer, 'problems': problems}])
     return problems

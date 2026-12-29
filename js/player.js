@@ -56,7 +56,7 @@ export async function playEpisode(episode, start) {
     state.playing = episode;
     updateRowStates();
 
-    // 하단 바를 즉시 표시(프로그램/일자) + 진행 상태 초기화 + 버퍼링 스피너
+    // 하단 바를 즉시 표시(기사 제목·방송 날짜) + 진행 상태 초기화 + 버퍼링 스피너
     showPlayerControls();
     updateProgressUI(0, 0, 0);
     setBuffering(true);
@@ -89,9 +89,11 @@ export async function playEpisode(episode, start) {
         const url = await audioUrlFor(episode);
         if (token !== state.loadToken) return;
         releaseAudio([state.episodes[0], episode]);
+        // src 를 넣으면 배속이 기본값으로 돌아간다. 재생이 막혔다가 잠금화면에서 시작해도 맞게 둔다
+        UI.audioPlayer.defaultPlaybackRate = state.currentSpeed;
         UI.audioPlayer.src = url;
-        await UI.audioPlayer.play();
         UI.audioPlayer.playbackRate = state.currentSpeed;
+        await UI.audioPlayer.play();
     } catch (error) {
         // 빠른 전환으로 play()가 새 load에 의해 중단되는 것은 정상 동작 → 조용히 무시
         if (error.name === 'AbortError' || token !== state.loadToken) return;

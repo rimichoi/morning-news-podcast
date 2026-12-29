@@ -2,13 +2,17 @@ import fcntl
 import json
 import subprocess
 import tempfile
+import threading
 import unittest
+import urllib.error
 from datetime import datetime, timedelta
 from pathlib import Path
 from subprocess import TimeoutExpired
+from unittest import mock
 
 from maker import editor, feeds, make, vault
 from maker.config import FEEDS, KST
+from maker.files import load
 from maker.tests.test_feeds import item, rss
 
 TUESDAY = datetime(2026, 12, 29, 8, 0, tzinfo=KST)
@@ -47,17 +51,20 @@ class Fake(unittest.TestCase):
             lines = [l for l in prompt.split('<후보>')[1].split('</후보>')[0].split('\n') if l.startswith('A')]
             rows = [(l.split(' | ')[0], int(l.rsplit(' ', 1)[1])) for l in lines]
             return {'picks': [{'id': i, 'matched': ['B1'] if not dev and n <= self.matched else [], 'area': '사회', 'reason': ''} for i, n in rows]}
-        title = prompt.split('<기준 기사')[1].split('\n')[1]
+        title, evidence = prompt.split('<기준 기사')[1].split('\n')[1:3]
+        evidence = f'{title} {evidence}'
         if schema is editor.SCRIPT:
             speech = '짧다' if title in self.no_script else f'{SENTENCE.strip()}'
             return {'title': f'{title} 요약', 'display': SENTENCE.strip(), 'speech': speech}
         self.wrong[title] = self.wrong.get(title, 0) - 1
         bad = self.wrong[title] >= 0
-        return {'sentences': [{'sentence': '가', 'evidence': '기사', 'ok': not bad, 'problem': '숫자가 다름' if bad else ''}], 'mismatches': []}
+        return {'sentences': [{'sentence': SENTENCE, 'evidence': evidence, 'ok': not bad, 'problem': '숫자가 다름' if bad else ''}], 'mismatches': []}
 
     def say(self, text, path):
-        self.said.append(path.stem)
-        return ('엉뚱한 말' if path.stem in self.unheard else SENTENCE), self.seconds
+        name = path.stem.removeprefix('part-')
+        self.said.append(name)
+        path.touch()
+        return ('엉뚱한 말' if name in self.unheard else SENTENCE), self.seconds
 
     def join(self, clips, out, speed):
         out.write_bytes(b'mp3' + str(len(clips)).encode())
@@ -148,6 +155,85 @@ class Make(Fake):
         self.assertEqual(len(self.index()), 1)
         # 확인만 마친 날도 다음 방송의 기준 시각이 된다
         self.assertEqual(make.last_read(self.state, TUESDAY + timedelta(days=1)), TUESDAY)
+
+    def test_upload_checked_next_day_is_remembered(self):
+        def offline(sha, name):
+            raise OSError('network')
+        monday, wednesday = TUESDAY - timedelta(days=1), TUESDAY + timedelta(days=1)
+        for name, day, over in (('mon', monday, {}), ('tue', TUESDAY, {'read': offline}), ('wed', wednesday, {})):
+            self.feeds = {SBS: feed(name, 17, day), NEWSIS: feed(f'{name}-newsis', 1, day)}
+            self.assertEqual(self.run_make(day, **over), int(bool(over)))
+        self.assertEqual({i['title'][:3] for i in self.index()[0]['items']}, {'wed'})
+        self.assertEqual([m['read_at'][:10] for m in load(self.state / 'made.json', [])], ['2026-12-28', '2026-12-29', '2026-12-30'])
+
+    def test_waking_up_without_network_reads_news_again(self):
+        def down(url):
+            raise urllib.error.URLError('no network')
+        make.hourly(TUESDAY, self.deps(opener=down))
+        self.assertEqual(self.run_make(TUESDAY + timedelta(minutes=1)), 0)
+
+    def test_one_hung_or_failed_script_is_skipped(self):
+        for error in (TimeoutExpired('claude', 300), RuntimeError('overloaded')):
+            with self.subTest(error):
+                self.setUp()
+
+                def ask(prompt, schema):
+                    if schema is editor.SCRIPT and '\nsbs 기사 3\n' in prompt:
+                        raise error
+                    return self.ask(prompt, schema)
+                self.assertEqual(self.run_make(ask=ask), 0)
+                self.assertNotIn('sbs 기사 3 요약', [i['title'] for i in self.index()[0]['items']])
+
+    def test_one_hung_voice_is_skipped_but_not_two(self):
+        for hung, code in ((1, 0), (2, 1)):
+            with self.subTest(hung):
+                self.setUp()
+                left = [1] * hung
+
+                def say(text, path):
+                    if left:
+                        left.pop()
+                        raise TimeoutError('음성 합성이 300초 안에 끝나지 않음')
+                    return self.say(text, path)
+                self.assertEqual(self.run_make(say=say), code)
+
+    def test_failed_reread_keeps_the_clip_in_use(self):
+        self.seconds = 30.0
+
+        def say(text, path):
+            path.write_text('good')
+            return self.say(text, path)
+        self.assertEqual(self.run_make(say=say, join=lambda *a: 1 / 0), 1)
+
+        def wrong(text, path):
+            path.write_text('BAD')
+            return '엉뚱한 말', 30.0
+        used = []
+
+        def join(clips, out, speed):
+            used.extend(c.path.read_text() for c in clips)
+            return self.join(clips, out, speed)
+        self.assertEqual(self.run_make(TUESDAY + timedelta(minutes=30), say=wrong, join=join), 0)
+        self.assertEqual(set(used), {'good'})
+
+    def test_git_timeout_is_retried(self):
+        real, calls = make.Site.check_remote, []
+
+        def dates(site):
+            calls.append(1)
+            if len(calls) == 1:
+                raise TimeoutExpired('git', 300)
+            return real(site)
+        with mock.patch.object(make.Site, 'check_remote', dates):
+            self.assertEqual(self.run_make(), 0)
+        self.assertEqual(self.slept, [30])
+
+    def test_old_articles_are_pruned_after_publishing(self):
+        old = self.state / 'articles/2026-12-01.jsonl'
+        old.parent.mkdir()
+        old.write_text('')
+        self.run_make()
+        self.assertFalse(old.exists())
 
     def test_broken_upload_alerts(self):
         self.assertEqual(self.run_make(read=lambda sha, name: b'MB1' + b'0' * 50), 1)
@@ -260,6 +346,13 @@ class ElevenNews(Fake):
         self.assertEqual(sum(i['kind'] == 'news' for i in self.index()[0]['items']), 11)
 
 
+class TenNews(Fake):
+    matched, solo = 7, 3
+
+    def test_exactly_ten_goes_out(self):
+        self.assertEqual(self.run_make(), 0)
+
+
 class TooFew(Fake):
     matched, solo = 7, 2
 
@@ -267,6 +360,12 @@ class TooFew(Fake):
         self.assertEqual(self.run_make(), 1)
         self.assertEqual(subprocess.run(['git', '-C', str(self.remote), 'branch'], capture_output=True).stdout, b'')
         self.assertIn('9개', self.sent[0])
+
+    def test_rerun_after_shortage_reads_new_articles(self):
+        self.assertEqual(self.run_make(), 1)
+        later = TUESDAY + timedelta(hours=1)
+        self.feeds = {SBS: feed('later', 9, later), NEWSIS: feed('later-newsis', 1, later)}
+        self.assertEqual(self.run_make(later), 0)
 
 
 class Hourly(Fake):
@@ -277,6 +376,30 @@ class Hourly(Fake):
         make.hourly(self.at + timedelta(hours=1), self.deps())
         self.assertEqual(len(self.sent), 1)
         self.assertIn('만들지 못', self.sent[0])
+
+    def test_starting_seconds_early_still_checks_once(self):
+        for wait in (timedelta(), timedelta(hours=1)):
+            make.hourly(self.at - timedelta(seconds=5) + wait, self.deps())
+            self.assertEqual(len(self.sent), 1)
+
+    def test_broken_state_does_not_stop_the_check(self):
+        (self.state / 'fetched.json').write_text('{"잘')
+        make.hourly(self.at, self.deps())
+        self.assertEqual(len(self.sent), 1)
+
+    def test_alert_written_while_resending_is_kept(self):
+        self.alert_ok = False
+        make.notify(self.deps(), 'old', '옛 알림')
+        threads = []
+
+        def send(text):
+            threads.append(threading.Thread(target=make.notify, args=(self.deps(), 'new', '새 알림')))
+            threads[0].start()
+            threads[0].join(0.5)
+            return True
+        make._send_unsent(self.deps(send=send))
+        threads[0].join()
+        self.assertEqual(json.loads((self.state / 'alerts.json').read_text(encoding='utf-8')), {'keys': ['old', 'new'], 'unsent': ['새 알림']})
 
     def test_still_making_is_told_apart(self):
         with open(self.state / 'make.lock', 'w') as lock:

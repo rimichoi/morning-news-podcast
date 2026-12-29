@@ -1,10 +1,5 @@
-// 순수 헬퍼 함수 (날짜/문자열 포맷)
-
-/** HTML 이스케이프 (innerHTML 주입 안전) */
 export function escapeHtml(str) {
-    const div = document.createElement('div');
-    div.textContent = str == null ? '' : String(str);
-    return div.innerHTML;
+    return String(str ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt()};`);
 }
 
 /** ISO/날짜 문자열 -> "YYYY.MM.DD(요일)". 파싱 실패 시 원본 반환 */
@@ -18,7 +13,6 @@ export function formatDate(dateStr) {
     return `${year}.${month}.${day}(${days[date.getDay()]})`;
 }
 
-/** 오늘 날짜 "YYYY-MM-DD" */
 export function todayId() {
     const now = new Date();
     return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');

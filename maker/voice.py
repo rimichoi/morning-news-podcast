@@ -1,4 +1,3 @@
-"""대본을 소리로 만들고, 받아써서 대본과 대조하고, 한 파일로 잇는다."""
 import json
 import os
 import re
@@ -30,11 +29,10 @@ class Clip:
     seconds: float
 
 
-# --- 받아쓰기 대조 ---
-
 UNITS = {'십': 10, '백': 100, '천': 1000, '만': 10**4, '억': 10**8, '조': 10**12}
 DIGITS = r'\d[\d,]*(?:\.\d+)?'
 NUMBER = re.compile(rf'{DIGITS}(?:[십백천만억조]+(?:\s?{DIGITS})?)*')
+NEGATION = re.compile(r'않|못|없|아[니닌닙닐]|안\s?[되됩된돼했합하한]')
 SINO = '영일이삼사오육칠팔구'
 ONES = ('', '한 하나', '두 둘', '세 셋 석 서', '네 넷 넉 너', '다섯', '여섯', '일곱', '여덟', '아홉')
 TENS = ('', '열', '스물', '서른', '마흔', '쉰', '예순', '일흔', '여든', '아흔')
@@ -67,7 +65,10 @@ def _readings(value):
     n = int(whole)
     if fraction:
         return [f'{_sino(n)}점{"".join(SINO[int(d)] for d in fraction)}']
-    readings = [_sino(n), '일' + _sino(n)] if 10**4 <= n < 2 * 10**4 else [_sino(n)]
+    # 코로나 일구
+    readings = [_sino(n), ''.join(SINO[int(d)] for d in whole)]
+    if 10**4 <= n < 2 * 10**4:
+        readings.append('일' + _sino(n))
     if 0 < n < 100:
         ones = ONES[n % 10].split() or ['']
         # 예순두 명을 육십두 명으로도 받아쓴다
@@ -77,7 +78,7 @@ def _readings(value):
 
 
 def _numbers(text):
-    return {_value(m) for m in NUMBER.findall(text)}
+    return [_value(m) for m in NUMBER.findall(text)]
 
 
 def _plain(text):
@@ -85,9 +86,22 @@ def _plain(text):
     return re.sub(r'[^가-힣A-Za-z0-9]', '', text).lower()
 
 
-def _all_heard(numbers, text):
-    text = re.sub(r'\s', '', text)
-    return all(any(r in text for r in _readings(n)) for n in numbers)
+def _in_order(numbers, text):
+    text, at = re.sub(r'\s', '', NUMBER.sub(lambda m: f'<{_value(m.group())}>', text)), 0
+    for n in numbers:
+        ends = [i + len(r) for r in [f'<{n}>', *_readings(n)] if (i := text.find(r, at)) >= 0]
+        if not ends:
+            return False
+        at = min(ends)
+    return True
+
+
+def _same_numbers(script, heard):
+    want, have = _numbers(script.display), _numbers(heard)
+    a, b = [n for n in want if n in have], [n for n in have if n in want]
+    # 이·오 같은 읽기는 조사나 낱말에도 있어, 둘 다 숫자로 적힌 것은 따로 견준다
+    swapped = sorted(a) == sorted(b) and a != b
+    return not swapped and _in_order(want, heard) and _in_order(have, script.speech)
 
 
 def _same_words(expected, heard):
@@ -109,17 +123,17 @@ def _same_words(expected, heard):
 
 
 def matches(script, heard):
-    want, have = _numbers(script.display), _numbers(heard)
-    return (_all_heard(want - have, heard) and _all_heard(have - want, script.speech)
+    return (_same_numbers(script, heard) and len(NEGATION.findall(script.speech)) == len(NEGATION.findall(heard))
             and (_same_words(script.display, heard) or _same_words(script.speech, heard)))
 
 
-# --- 합성 ---
-
 def speak(id, script, say, path):
+    # 다시 읽다 틀린 소리가 이미 쓰고 있는 파일을 덮지 않게 한다
+    part = path.with_name(f'part-{path.name}')
     for _ in range(TRIES):
-        heard, seconds = say(script.speech, path)
+        heard, seconds = say(script.speech, part)
         if matches(script, heard):
+            part.replace(path)
             return Clip(id, path, seconds)
         print(f'받아쓰기가 대본과 다름: {id}\n  {heard}', file=sys.stderr)
     return None
@@ -148,11 +162,13 @@ class Engine:
 
     def say(self, text, path):
         request = json.dumps({'text': text, 'path': str(path)})
-        try:
-            return self._once(request)
-        except (OSError, RuntimeError):
-            self.close()
-            return self._once(request)
+        for last in (False, True):
+            try:
+                return self._once(request)
+            except (OSError, RuntimeError):
+                self.close()
+                if last:
+                    raise
 
     def close(self):
         if self.process:
@@ -184,8 +200,6 @@ def _serve():
         heard = asr.generate(request['path'], language='Korean').text
         print(json.dumps({'heard': heard, 'seconds': len(audio) / rate}), file=answers, flush=True)
 
-
-# --- 길이 맞추기와 잇기 ---
 
 def _total(clips):
     return sum(c.seconds for c in clips) + GAP * (len(clips) - 1)
@@ -223,7 +237,6 @@ def length(path):
 
 
 def join(clips, out, speed=1):
-    """완성된 길이와, 기사마다 시작하는 초."""
     with tempfile.TemporaryDirectory() as tmp:
         joined = Path(tmp) / 'joined.wav'
         starts, at = [], 0

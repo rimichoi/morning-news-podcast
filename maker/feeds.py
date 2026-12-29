@@ -1,9 +1,9 @@
-"""RSS 를 한 시간마다 모으고, 지난 방송 이후 기사를 읽는다."""
 import hashlib
 import html
 import json
 import re
 import time
+import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 from dataclasses import asdict, dataclass
@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 from email.utils import parsedate_to_datetime
 
 from maker.config import FEEDS, KST
+from maker.files import load, save, write
 
 # 매시 예약이 몇 초 일찍 시작해도 건너뛰지 않게 한 시간보다 조금 짧다
 INTERVAL = timedelta(minutes=55)
@@ -56,27 +57,39 @@ def to_kst(text):
     return (when.astimezone(KST) if when.tzinfo else when.replace(tzinfo=KST)).isoformat()
 
 
+def _article(feed, node):
+    tags = {}
+    for child in node:
+        tags.setdefault(child.tag.split('}')[-1], (child.text or child.get('href') or '').strip())
+    # link 에는 유입 표시가 붙어 피드마다 달라진다. 전자신문 guid 는 주소가 아니다
+    ids = [tags.get('guid', ''), tags.get('id', ''), tags.get('link', '')]
+    url = next((u for u in ids if u.startswith('http')), '')
+    title = clean(tags.get('title', ''))
+    if not url or not title:
+        raise ValueError('제목이나 주소가 없음')
+    return Article(
+        id=hashlib.sha256(url.encode()).hexdigest()[:10],
+        source=feed.source, kind=feed.kind, base=feed.base, title=title,
+        body=clean(tags.get('encoded') or tags.get('content') or tags.get('description', '')),
+        url=url,
+        published=to_kst(date) if (date := tags.get('published') or tags.get('pubDate') or tags.get('date')) else '',
+    )
+
+
 def parse(source, xml):
+    """기사와, 깨져서 건너뛴 항목 수"""
     feed = next(f for f in FEEDS if f.source == source)
-    articles = []
+    articles, broken = [], 0
     for node in ET.fromstring(xml).iter():
         if node.tag.split('}')[-1] not in ('item', 'entry'):
             continue
-        tags = {}
-        for child in node:
-            tags.setdefault(child.tag.split('}')[-1], (child.text or child.get('href') or '').strip())
-        # link 에는 유입 표시가 붙어 피드마다 달라진다. 전자신문 guid 는 주소가 아니다
-        ids = [tags.get('guid', ''), tags.get('id', ''), tags.get('link', '')]
-        url = next(u for u in ids if u.startswith('http'))
-        articles.append(Article(
-            id=hashlib.sha256(url.encode()).hexdigest()[:10],
-            source=source, kind=feed.kind, base=feed.base,
-            title=clean(tags['title']),
-            body=clean(tags.get('encoded') or tags.get('content') or tags.get('description', '')),
-            url=url,
-            published=to_kst(date) if (date := tags.get('published') or tags.get('pubDate') or tags.get('date')) else '',
-        ))
-    return articles
+        try:
+            articles.append(_article(feed, node))
+        except (ValueError, TypeError):
+            broken += 1
+    if broken and not articles:
+        raise ValueError(f'항목 {broken}개가 모두 깨짐')
+    return articles, broken
 
 
 def fetch(url):
@@ -91,12 +104,10 @@ def _read(state):
             yield Article(**json.loads(line))
 
 
-def collect(now, opener, state, pause=2):
+def collect(now, opener, state, pause):
     """피드 주소별 결과. 새 기사 수, 또는 'error: 이유'"""
-    folder = state / 'articles'
-    folder.mkdir(parents=True, exist_ok=True)
-    record = state / 'fetched.json'
-    fetched = json.loads(record.read_text()) if record.exists() else {}
+    today = state / 'articles' / f'{now:%Y-%m-%d}.jsonl'
+    fetched = load(state / 'fetched.json', {})
     seen = {a.url for a in _read(state)}
     results = {}
     for feed in FEEDS:
@@ -105,20 +116,27 @@ def collect(now, opener, state, pause=2):
             continue
         if results:
             time.sleep(pause)
-        fetched[feed.url] = now.isoformat()
         try:
-            new = [a for a in parse(feed.source, opener(feed.url)) if a.url not in seen]
+            articles, broken = parse(feed.source, opener(feed.url))
         except Exception as error:
             # 피드 하나가 막히거나 형식이 바뀌어도 나머지는 모은다
             results[feed.url] = f'error: {error}'
+            # 서버에 닿지 못한 것은 요청으로 세지 않는다. 잠에서 깬 직후에는 네트워크가 없다
+            if isinstance(error, urllib.error.HTTPError) or not isinstance(error, OSError):
+                fetched[feed.url] = now.isoformat()
             continue
-        with (folder / f'{now:%Y-%m-%d}.jsonl').open('a', encoding='utf-8') as out:
-            for a in new:
-                if a.url not in seen:
-                    seen.add(a.url)
-                    out.write(json.dumps({**asdict(a), 'published': a.published or now.isoformat(), 'collected': now.isoformat()}, ensure_ascii=False) + '\n')
-        results[feed.url] = str(len(new))
-    record.write_text(json.dumps(fetched))
+        fetched[feed.url] = now.isoformat()
+        new = []
+        for a in articles:
+            if a.url not in seen:
+                seen.add(a.url)
+                new.append(a)
+        if new:
+            lines = [json.dumps({**asdict(a), 'published': a.published or now.isoformat(), 'collected': now.isoformat()}, ensure_ascii=False) + '\n'
+                     for a in new]
+            write(today, (today.read_text(encoding='utf-8') if today.exists() else '') + ''.join(lines))
+        results[feed.url] = f'{len(new)} (깨진 항목 {broken})' if broken else str(len(new))
+    save(state / 'fetched.json', fetched)
     return results
 
 

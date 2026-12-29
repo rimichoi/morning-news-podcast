@@ -1,4 +1,3 @@
-"""잠근 방송을 episodes 브랜치에 커밋 하나로 올리고, 올라간 것을 다시 받아 확인한다."""
 import json
 import os
 import subprocess
@@ -6,6 +5,7 @@ from hashlib import sha256
 
 from cryptography.exceptions import InvalidTag
 
+from maker.files import load, save
 from maker.vault import seal, unseal
 
 KEEP = 10
@@ -14,6 +14,10 @@ PREVIOUS = 'refs/morning-brief/previous'
 # 공개 저장소에 개인 이름과 메일을 남기지 않는다
 IDENTITY = {f'GIT_{who}_{what}': value for who in ('AUTHOR', 'COMMITTER')
             for what, value in (('NAME', 'morning-brief'), ('EMAIL', 'morning-brief@localhost'))}
+
+
+def load_episodes(state):
+    return load(state / 'episodes.json', [])
 
 
 class GitError(RuntimeError):
@@ -28,8 +32,8 @@ class Site:
     """read(sha, name) 은 올라간 커밋의 파일을 돌려준다."""
 
     def __init__(self, state, remote, passphrase, read):
-        self.repo, self.remote, self.passphrase, self.read = state / 'site.git', remote, passphrase, read
-        self.saved, self.pending = state / 'episodes.json', state / 'pending.json'
+        self.state, self.repo, self.remote, self.passphrase, self.read = state, state / 'site.git', remote, passphrase, read
+        self.pending = state / 'pending.json'
 
     def _git(self, *args, data=None):
         if not self.repo.exists():
@@ -41,15 +45,13 @@ class Site:
         return done.stdout.decode().strip()
 
     def episodes(self):
-        return json.loads(self.saved.read_text(encoding='utf-8')) if self.saved.exists() else []
+        return load_episodes(self.state)
 
     def _remote_tip(self):
         return self._git('ls-remote', self.remote, BRANCH).split('\t')[0]
 
-    def published_dates(self):
-        """확인까지 마친 방송 날짜. 원격에 닿지 않으면 GitError"""
+    def check_remote(self):
         self._remote_tip()
-        return [e['id'] for e in self.episodes()]
 
     def _save_previous(self):
         """지금 올라가 있는 커밋을 남겨 두고, 그 안의 파일 이름과 blob 을 돌려준다."""
@@ -75,15 +77,15 @@ class Site:
         return index == {'episodes': episodes} and sha256(audio).hexdigest() == digest
 
     def _finish(self, episodes):
-        self.saved.write_text(json.dumps(episodes, ensure_ascii=False), encoding='utf-8')
+        save(self.state / 'episodes.json', episodes)
         self.pending.unlink()
         self._git('gc', '-q', '--prune=now')
 
     def finish_pending(self):
         """올린 뒤 확인하기 전에 멈춘 방송을 마저 확인한다. 확인이 끝났으면 True"""
-        if not self.pending.exists():
+        work = load(self.pending, None)
+        if not work:
             return False
-        work = json.loads(self.pending.read_text(encoding='utf-8'))
         if self._remote_tip() == work['sha']:
             if self._is_good(work['sha'], work['episodes'], work['digest']):
                 self._finish(work['episodes'])
@@ -106,8 +108,7 @@ class Site:
                 unseal(blob, self.passphrase)
             blobs = {name: self._git('hash-object', '-w', '--stdin', data=blob) for name, blob in sealed.items()}
             sha = self._commit({**{e['file']: old[e['file']] for e in episodes[1:]}, **blobs})
-            self.pending.write_text(json.dumps({'sha': sha, 'episodes': episodes, 'digest': digest, 'had_previous': bool(old)},
-                                               ensure_ascii=False), encoding='utf-8')
+            save(self.pending, {'sha': sha, 'episodes': episodes, 'digest': digest, 'had_previous': bool(old)})
             self._git('push', '-q', '--force', self.remote, f'{sha}:{BRANCH}')
             if self._is_good(sha, episodes, digest):
                 self._finish(episodes)

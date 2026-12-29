@@ -94,6 +94,30 @@ class Publish(unittest.TestCase):
         self.assertEqual([e['id'] for e in self.index()], ['2026-12-02', '2026-12-01'])
         self.assertEqual([e['id'] for e in self.site().episodes()], ['2026-12-01'])
 
+    def test_crash_while_saving_keeps_old_list(self):
+        self.site().publish(episode(1), b'one')
+        with mock.patch.object(Path, 'replace', side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.site().publish(episode(2), b'two')
+        self.assertEqual([e['id'] for e in self.site().episodes()], ['2026-12-01'])
+        self.assertFalse(self.site().finish_pending())
+
+    def test_bad_upload_found_on_rerun_is_rolled_back(self):
+        self.site().publish(episode(1), b'one')
+        before = git(self.remote, 'rev-parse', 'episodes')
+
+        def offline(sha, name):
+            raise OSError('network')
+        with self.assertRaises(OSError):
+            self.site(offline).publish(episode(2), b'two')
+        self.assertFalse(self.site(lambda sha, name: b'MB1broken-bytes-from-server').finish_pending())
+        self.assertEqual(git(self.remote, 'rev-parse', 'episodes'), before)
+
+    def test_episode_gone_from_remote_is_dropped(self):
+        self.site().publish(episode(1), b'one')
+        git(self.remote, 'update-ref', '-d', 'refs/heads/episodes')
+        self.site().publish(episode(2), b'two')
+        self.assertEqual([e['id'] for e in self.index()], ['2026-12-02'])
+
     def test_crash_after_push_is_checked_on_rerun(self):
         def offline(sha, name):
             raise OSError('network')

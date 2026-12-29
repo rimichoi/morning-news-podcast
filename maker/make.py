@@ -4,7 +4,6 @@ python -m maker.make          오늘 방송을 만든다
 python -m maker.make hourly   기사를 모으고, 08:50 에 오늘 방송이 있는지 본다
 """
 import fcntl
-import json
 import os
 import re
 import subprocess
@@ -23,7 +22,8 @@ import truststore
 
 from maker import editor, feeds, voice
 from maker.config import DEV, KST, NEWS, SOURCE_NAMES, STATE
-from maker.publish import GitError, Site
+from maker.files import load, save
+from maker.publish import GitError, Site, load_episodes
 
 # 시사가 이보다 적으면 올리지 않는다
 NEWS_MIN = 10
@@ -34,7 +34,7 @@ HOLIDAYS = {line.split()[0] for line in (Path(__file__).parent / 'holidays.txt')
 
 
 class Stop(Exception):
-    """방송을 올리지 않는 이유"""
+    pass
 
 
 @dataclass
@@ -50,18 +50,6 @@ class Deps:
     send: Callable
     sleep: Callable
     pause: float
-
-
-def _load(path, default):
-    return json.loads(path.read_text(encoding='utf-8')) if path.exists() else default
-
-
-def _save(path, value):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    # 쓰는 도중에 멈추면 다시 실행할 때 읽지 못한다
-    part = path.with_suffix('.part')
-    part.write_text(json.dumps(value, ensure_ascii=False, indent=1), encoding='utf-8')
-    part.replace(path)
 
 
 @contextmanager
@@ -81,26 +69,29 @@ def _workday(now):
     return now.weekday() < 5 and f'{now:%Y-%m-%d}' not in HOLIDAYS
 
 
-# --- 알림 ---
+@contextmanager
+def _alerts(d):
+    # 방송 제작과 시간별 수집이 동시에 고치면 한쪽 알림이 사라진다
+    with _lock(d.state / 'alerts.lock', wait=True):
+        path = d.state / 'alerts.json'
+        alerts = load(path, {'keys': [], 'unsent': []})
+        yield alerts
+        save(path, alerts)
+
 
 def notify(d, key, text):
     """같은 key 는 한 번만 알린다. 보내지 못한 알림은 다음 시간별 수집 때 다시 보낸다."""
-    path = d.state / 'alerts.json'
-    alerts = _load(path, {'keys': [], 'unsent': []})
-    if key in alerts['keys']:
-        return
-    alerts['keys'] = [*alerts['keys'][-50:], key]
-    if not d.send(text):
-        alerts['unsent'].append(text)
-    _save(path, alerts)
+    with _alerts(d) as alerts:
+        if key in alerts['keys']:
+            return
+        alerts['keys'] = [*alerts['keys'][-50:], key]
+        if not d.send(text):
+            alerts['unsent'].append(text)
 
 
 def _send_unsent(d):
-    path = d.state / 'alerts.json'
-    alerts = _load(path, {'keys': [], 'unsent': []})
-    if alerts['unsent']:
+    with _alerts(d) as alerts:
         alerts['unsent'] = [text for text in alerts['unsent'] if not d.send(text)]
-        _save(path, alerts)
 
 
 def send_with(command):
@@ -114,10 +105,8 @@ def send_with(command):
     return send
 
 
-# --- 만들기 ---
-
 def last_read(state, now):
-    made = _load(state / 'made.json', [])
+    made = load(state / 'made.json', [])
     return datetime.fromisoformat(made[-1]['read_at']) if made else now - timedelta(days=1)
 
 
@@ -132,7 +121,7 @@ def _wait_network(d, site):
     waited = 0
     while True:
         try:
-            return site.published_dates()
+            return site.check_remote()
         except (GitError, subprocess.TimeoutExpired):
             if waited >= NETWORK_WAIT:
                 raise Stop('네트워크가 5분 동안 연결되지 않음')
@@ -141,26 +130,25 @@ def _wait_network(d, site):
 
 
 def _pick(d, now, folder):
-    saved = _load(folder / 'picks.json', None)
+    saved = load(folder / 'picks.json', None)
     if not saved:
         _collect(d, now)
-        past = [title for day in _load(d.state / 'made.json', [])[-PAST_DAYS:] for title in day['titles']]
+        past = [title for day in load(d.state / 'made.json', [])[-PAST_DAYS:] for title in day['titles']]
         picks = editor.rank(feeds.candidates(last_read(d.state, now), now, d.state), past, d.ask)
         saved = {'read_at': now.isoformat(), 'picks': [asdict(p) for p in picks]}
-        _save(folder / 'picks.json', saved)
+        save(folder / 'picks.json', saved)
     return saved['read_at'], [
         editor.Pick(feeds.Article(**p['article']), [feeds.Article(**a) for a in p['matched']], p['solo'], p['reason']) for p in saved['picks']]
 
 
 def _script(d, folder, pick, feedback=()):
-    """원문과 맞는 대본. 두 번 틀리면 None"""
     record = folder / 'verify' / f'{pick.article.id}.json'
     record.parent.mkdir(parents=True, exist_ok=True)
     for _ in range(2):
         try:
             script = editor.write(pick, d.ask, feedback)
             feedback = script and editor.verify(pick, script, d.ask, record)
-        except RuntimeError as error:
+        except (RuntimeError, subprocess.TimeoutExpired) as error:
             # 기사 하나의 호출 오류로 방송 전체를 버리지 않는다
             print(f'대본 오류 {pick.article.title}: {error}')
             return None
@@ -172,24 +160,31 @@ def _script(d, folder, pick, feedback=()):
 
 class _Maker:
     def __init__(self, d, folder):
-        self.d, self.folder, self.done = d, folder, {}
+        self.d, self.folder, self.done, self.hung = d, folder, {}, False
 
     def _saved(self, pick):
         return self.folder / 'clips' / f'{pick.article.id}.json'
 
     def _speak(self, pick, script, name):
-        clip = voice.speak(pick.article.id, script, self.d.say, self.folder / 'clips' / f'{name}.wav')
+        try:
+            clip = voice.speak(pick.article.id, script, self.d.say, self.folder / 'clips' / f'{name}.wav')
+        except TimeoutError as error:
+            # 음성 엔진이 고장 났을 때 기사마다 10분씩 기다리지 않는다
+            if self.hung:
+                raise
+            self.hung = True
+            print(f'음성 오류 {pick.article.title}: {error}')
+            return None
         if clip:
-            _save(self._saved(pick), {'script': asdict(script), 'file': clip.path.name, 'seconds': clip.seconds})
+            save(self._saved(pick), {'script': asdict(script), 'file': clip.path.name, 'seconds': clip.seconds})
             self.done[clip.id] = (pick, script)
         return clip
 
     def gather(self, picks, want):
-        """순위대로 want 개가 될 때까지 대본과 소리를 만든다."""
         clips, queue = [], list(picks)
         while queue and len(clips) < want:
             batch, queue = queue[:want - len(clips)], queue[want - len(clips):]
-            saved = {p.article.id: _load(self._saved(p), None) for p in batch}
+            saved = {p.article.id: load(self._saved(p), None) for p in batch}
             with ThreadPoolExecutor(4) as pool:
                 scripts = list(pool.map(lambda p: None if saved[p.article.id] else _script(self.d, self.folder, p), batch))
             for pick, script in zip(batch, scripts):
@@ -211,25 +206,28 @@ class _Maker:
 
 
 def _finish(d, read_at, titles):
-    made = _load(d.state / 'made.json', [])
+    made = load(d.state / 'made.json', [])
     if not made or made[-1]['read_at'] != read_at:
-        _save(d.state / 'made.json', [*made[-PAST_DAYS:], {'read_at': read_at, 'titles': titles}])
+        save(d.state / 'made.json', [*made[-PAST_DAYS:], {'read_at': read_at, 'titles': titles}])
 
 
 def _make(now, d, site):
     today = f'{now:%Y-%m-%d}'
     folder = d.state / 'runs' / today
-    published = _wait_network(d, site)
-    if site.finish_pending() or today in published:
-        if ready := _load(folder / 'ready.json', None):
-            _finish(d, ready['read_at'], ready['titles'])
-        if any(e['id'] == today for e in site.episodes()):
-            return
+    _wait_network(d, site)
+    site.finish_pending()
+    # 올린 뒤 기록하기 전에 멈춘 방송은 다음 날에야 확인되기도 한다
+    if (last := site.episodes()[:1]) and (ready := load(d.state / 'runs' / last[0]['id'] / 'ready.json', None)):
+        _finish(d, ready['read_at'], ready['titles'])
+    if any(e['id'] == today for e in site.episodes()):
+        return
     (folder / 'clips').mkdir(parents=True, exist_ok=True)
     read_at, picks = _pick(d, now, folder)
     maker = _Maker(d, folder)
     news = maker.gather([p for p in picks if p.article.kind == 'news'], NEWS)
     if len(news) < NEWS_MIN:
+        # 다시 실행할 때 그 사이 나온 기사까지 새로 고른다
+        (folder / 'picks.json').unlink()
         raise Stop(f'쓸 수 있는 시사 기사가 {len(news)}개뿐임')
     dev = maker.gather([p for p in picks if p.article.kind == 'dev'], DEV)
     clips, speed = voice.fit(news + dev, maker.rewrite)
@@ -240,12 +238,12 @@ def _make(now, d, site):
         {'title': script.title, 'source': SOURCE_NAMES[pick.article.source], 'url': pick.article.url, 'start': start,
          'kind': pick.article.kind, 'solo': pick.solo} for (pick, script), start in zip(chosen, starts)]}
     titles = [pick.article.title for pick, _ in chosen]
-    _save(folder / 'ready.json', {'read_at': read_at, 'titles': titles})
+    save(folder / 'ready.json', {'read_at': read_at, 'titles': titles})
     site.publish(episode, audio.read_bytes())
     _finish(d, read_at, titles)
     low, high = voice.LENGTH
     length_ok = len(clips) < voice.FULL or low <= duration <= high
-    _save(folder / 'result.json', {'started': now.isoformat(), 'published': datetime.now(KST).isoformat(), 'items': len(clips),
+    save(folder / 'result.json', {'started': now.isoformat(), 'published': datetime.now(KST).isoformat(), 'items': len(clips),
                                    'duration': duration, 'speed': speed, 'length_ok': length_ok})
     if not length_ok:
         notify(d, f'{today} length', f'오늘 출근길 방송은 올렸지만 길이가 {duration / 60:.1f}분입니다.')
@@ -276,12 +274,17 @@ def run(now, d):
 
 
 def hourly(now, d):
-    _collect(d, now)
+    try:
+        _collect(d, now)
+    except Exception:
+        # 수집이 깨져도 08:50 확인은 한다
+        traceback.print_exc()
     _send_unsent(d)
     today = f'{now:%Y-%m-%d}'
-    if not _workday(now) or not DUE <= f'{now:%H:%M}' < '09:50':
+    # 예약이 몇 초 일찍 시작하기도 한다
+    if not _workday(now) or not DUE <= f'{now + timedelta(minutes=1):%H:%M}' < '09:50':
         return 0
-    if any(e['id'] == today for e in _load(d.state / 'episodes.json', [])):
+    if any(e['id'] == today for e in load_episodes(d.state)):
         return 0
     with _lock(d.state / 'make.lock', wait=False) as idle:
         pass
@@ -291,8 +294,6 @@ def hourly(now, d):
         notify(d, f'{today} making', '오늘 출근길 방송을 아직 만드는 중입니다.')
     return 0
 
-
-# --- 실제 실행 ---
 
 def _read_from(remote):
     owner_repo = re.search(r'github\.com[/:](.+?)(?:\.git)?$', remote).group(1)
@@ -317,7 +318,7 @@ def _keychain():
 def main(argv):
     # 회사망이 바꿔 끼운 인증서는 macOS 신뢰 목록에만 있다
     truststore.inject_into_ssl()
-    config = _load(STATE / 'config.json', {})
+    config = load(STATE / 'config.json', {})
     os.environ['CLAUDE_CONFIG_DIR'] = config['claude_config_dir']
     remote = subprocess.run(['git', '-C', str(Path(__file__).parent), 'remote', 'get-url', 'origin'], capture_output=True, text=True, check=True).stdout.strip()
     engine = voice.Engine()

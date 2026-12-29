@@ -46,6 +46,10 @@ class Rank(unittest.TestCase):
         got = editor.rank(self.news, [], FakeAsk(picks(('A99', [])), picks(('A1', ['B1'])), NONE))
         self.assertEqual([p.article.id for p in got], ['sbs1'])
 
+    def test_candidate_id_in_matched_is_asked_once_more(self):
+        got = editor.rank(self.news, [], FakeAsk(picks(('A1', ['A1'])), picks(('A1', ['B1'])), NONE))
+        self.assertEqual([p.article.id for p in got], ['sbs1'])
+
     def test_solo_comes_after_all_matched(self):
         rows = [(f'A{n}', [f'B{n}'] if n % 2 else []) for n in range(1, 13)]
         got = editor.rank(self.news, [], FakeAsk(picks(*rows), NONE))
@@ -164,15 +168,27 @@ class Verify(unittest.TestCase):
 
     def test_wrong_sentence_and_mismatch_are_problems(self):
         problems, _, _ = self.run_verify({
-            'sentences': [{'sentence': '가', 'evidence': '', 'ok': False, 'problem': '요금이 다름'}], 'mismatches': ['읽는 글은 1800원']})
+            'sentences': [{'sentence': '읽을 문장', 'evidence': '', 'ok': False, 'problem': '요금이 다름'}], 'mismatches': ['읽는 글은 1800원']})
         self.assertEqual(problems, ['요금이 다름', '읽는 글은 1800원'])
 
     def test_made_up_evidence_is_a_problem(self):
-        for evidence in ('원문에 없는 문장', ''):
+        for evidence in ('원문에 없는 문장', '', '.'):
             with self.subTest(evidence):
                 problems, _, _ = self.run_verify({
-                    'sentences': [{'sentence': '가', 'evidence': evidence, 'ok': True, 'problem': ''}], 'mismatches': []})
+                    'sentences': [{'sentence': '읽을 문장', 'evidence': evidence, 'ok': True, 'problem': ''}], 'mismatches': []})
                 self.assertEqual(len(problems), 1)
+
+    def test_every_sentence_must_be_checked(self):
+        script = Script('제목', '표기', '요금이 오릅니다. 버스는 무료입니다.')
+        row = lambda s: {'sentence': s, 'evidence': '청소년 요금은 그대로다.', 'ok': True, 'problem': ''}
+        for said, missing in (([], 2), (['요금이 오릅니다.'], 1), (['요금이 오릅니다.', '다른 문장입니다.'], 1), (['요금이  오릅니다', '버스는 무료입니다.'], 0)):
+            with self.subTest(said), tempfile.TemporaryDirectory() as tmp:
+                got = editor.verify(Write.pick, script, FakeAsk({'sentences': [row(s) for s in said], 'mismatches': []}), Path(tmp) / 'v.json')
+                self.assertEqual(len(got), missing)
+
+    def test_title_is_checked_too(self):
+        _, prompt, _ = self.run_verify({'sentences': [], 'mismatches': []})
+        self.assertIn('<제목>\n제목\n</제목>', prompt)
 
 
 class Ask(unittest.TestCase):
