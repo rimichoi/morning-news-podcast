@@ -24,8 +24,8 @@ class FakeAsk:
         return self.answers.pop(0)
 
 
-def picks(*rows):
-    return {'picks': [{'id': i, 'matched': list(m), 'reason': '이유'} for i, m in rows]}
+def picks(*rows, politics=()):
+    return {'picks': [{'id': i, 'matched': list(m), 'area': '정치' if i in politics else '사회', 'reason': '이유'} for i, m in rows]}
 
 
 NONE = {'picks': []}
@@ -52,6 +52,11 @@ class Rank(unittest.TestCase):
         self.assertEqual([p.solo for p in got], [False] * 6 + [True] * 6)
         self.assertEqual([p.article.id for p in got[:2]], ['sbs1', 'sbs3'])
         self.assertEqual(got[0].matched, [self.news[12]])
+
+    def test_third_politics_goes_to_the_end(self):
+        rows = [(f'A{n}', [f'B{n}'] if n < 6 else []) for n in range(1, 8)]
+        got = editor.rank(self.news, [], FakeAsk(picks(*rows, politics=('A1', 'A2', 'A3', 'A6')), NONE))
+        self.assertEqual([p.article.id for p in got], ['sbs1', 'sbs2', 'sbs4', 'sbs5', 'sbs7', 'sbs3', 'sbs6'])
 
     def test_same_article_twice_is_one_pick(self):
         got = editor.rank(self.news, [], FakeAsk(picks(('A1', ['B1']), ('A1', [])), NONE))

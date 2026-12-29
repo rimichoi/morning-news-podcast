@@ -46,7 +46,7 @@ class Fake(unittest.TestCase):
             dev = '개발·AI' in prompt.split('\n')[0]
             lines = [l for l in prompt.split('<후보>')[1].split('</후보>')[0].split('\n') if l.startswith('A')]
             rows = [(l.split(' | ')[0], int(l.rsplit(' ', 1)[1])) for l in lines]
-            return {'picks': [{'id': i, 'matched': ['B1'] if not dev and n <= self.matched else [], 'reason': ''} for i, n in rows]}
+            return {'picks': [{'id': i, 'matched': ['B1'] if not dev and n <= self.matched else [], 'area': '사회', 'reason': ''} for i, n in rows]}
         title = prompt.split('<기준 기사')[1].split('\n')[1]
         if schema is editor.SCRIPT:
             speech = '짧다' if title in self.no_script else f'{SENTENCE.strip()}'
