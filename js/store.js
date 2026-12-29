@@ -9,6 +9,8 @@ export const state = {
     // 번호로 두면 새 방송이 앞에 끼어들 때 다른 방송을 가리킨다
     /** @type {import('./episodes.js').Episode|null} */
     playing: null,
+    /** @type {Set<string>} 기사를 펼친 방송 */
+    opened: new Set(),
     currentSpeed: CONFIG.DEFAULT_SPEED,
     lastSaveTime: 0,
     loading: false,
@@ -21,6 +23,13 @@ export const state = {
 /** 재생 중인 방송의 목록 위치. 없으면 -1 */
 export function getPlayingIndex() {
     return state.episodes.findIndex((e) => e.id === state.playing?.id);
+}
+
+/** 듣고 있는 기사의 번호 */
+export function getArticleIndex() {
+    const { currentTime } = UI.audioPlayer;
+    // 탐색한 뒤의 위치가 시작 시각보다 조금 앞설 수 있다
+    return Math.max(0, state.playing.items.findLastIndex((item) => item.start <= currentTime + 0.1));
 }
 
 // --- 진행률(이어듣기) ---

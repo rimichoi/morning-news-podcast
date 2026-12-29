@@ -18,6 +18,12 @@ export function formatDate(dateStr) {
     return `${year}.${month}.${day}(${days[date.getDay()]})`;
 }
 
+/** 오늘 날짜 "YYYY-MM-DD" */
+export function todayId() {
+    const now = new Date();
+    return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+}
+
 /** 초 -> "M:SS" */
 export function formatTime(seconds) {
     if (isNaN(seconds)) return '0:00';

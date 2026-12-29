@@ -9,10 +9,13 @@
 
 ## ✨ 앱 기능
 
+- **암호 잠금**: 폰에서 한 번 풀면 다시 묻지 않습니다.
+- **기사 고르기**: 날짜를 펼쳐 기사를 누르면 그 기사부터 재생합니다. 기사마다 출처와 원문 링크가 있습니다.
+- **오프라인**: 앱을 열 때 최신 방송을 받아 두어 네트워크가 끊겨도 들을 수 있습니다.
 - **이어듣기**: 재생 위치를 방송마다 저장해 다시 열어도 이어서 재생합니다.
 - **연속 재생**: 방송이 끝나면 더 최신 방송을 이어 재생합니다.
 - **±15초 이동, 진행바 끌기, 배속**(`1.0x`~`2.0x`, 고른 배속 유지)
-- **잠금화면 제어**, **다크 모드**, **홈 화면 설치**
+- **잠금화면 제어**(이전·다음은 기사 이동), **다크 모드**, **홈 화면 설치**
 
 ## 🎙 방송 만들기 (`maker/`)
 
@@ -40,14 +43,15 @@ zsh maker/install.zsh
 
 ```
 maker/.venv/bin/python -m unittest discover -s maker/tests -t .   # 방송 만들기
-python3 tests/fixture.py && zsh tests/run.zsh                      # 앱 화면
+zsh tests/run.zsh                                                  # 앱 화면 (ego-browser)
 ```
 
 ## 🛠 앱 구조
 
 HTML5, CSS3, Vanilla JavaScript(ES Modules, 빌드 도구 없음), Service Worker
 
-- `js/episodes.js`: 방송 목록 로드
+- `js/vault.js`: 암호 확인, 잠근 파일 풀기
+- `js/episodes.js`: 방송 목록과 음성을 받아 두기
 - `js/store.js`: 상태, 이어듣기 저장
 - `js/player.js`: 재생 제어, 잠금화면
 - `js/ui.js`: 화면 그리기, 테마

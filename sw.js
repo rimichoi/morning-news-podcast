@@ -1,5 +1,8 @@
-const CACHE_NAME = 'morning-news-v13';
+const CACHE_NAME = 'morning-news-v14';
+// js/config.js 의 EPISODES_CACHE. 받아 둔 방송이라 앱을 업데이트해도 지우지 않는다
+const EPISODES_CACHE = 'episodes-v1';
 const urlsToCache = [
+    './',
     './index.html',
     './manifest.json',
     './icon.png',
@@ -12,6 +15,7 @@ const urlsToCache = [
     './js/util.js',
     './js/dom.js',
     './js/episodes.js',
+    './js/vault.js',
     './js/store.js',
     './js/ui.js',
     './js/player.js'
@@ -50,8 +54,7 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    // 그 외(오디오 mp3, 외부 이미지 등)는 가로채지 않고 브라우저에 위임.
-    // 오디오 range 요청(206)을 SW가 다루면 스트리밍이 깨질 수 있으므로 통과시킨다.
+    // 그 외(잠근 방송, 글꼴)는 가로채지 않는다. 방송은 js/episodes.js 가 직접 받아 둔다.
 });
 
 // 오래된 캐시 정리 및 즉시 제어권 획득
@@ -60,7 +63,7 @@ self.addEventListener('activate', (event) => {
         caches.keys().then((cacheNames) => {
             return Promise.all(
                 cacheNames.map((cacheName) => {
-                    if (cacheName !== CACHE_NAME) {
+                    if (cacheName !== CACHE_NAME && cacheName !== EPISODES_CACHE) {
                         console.log('Deleting old cache:', cacheName);
                         return caches.delete(cacheName);
                     }

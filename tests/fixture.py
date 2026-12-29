@@ -1,10 +1,14 @@
-"""시험용 방송 10회분(각 5분, 기사 5개)을 만든다: python3 fixture.py <폴더>"""
+"""시험용으로 잠근 방송 10회분(각 5분, 기사 5개)을 만든다: maker/.venv/bin/python tests/fixture.py <폴더>"""
 import json
-import shutil
 import subprocess
 import sys
 from datetime import date, timedelta
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parents[1]))
+from maker.vault import seal
+
+PASS, OTHER = 'test-pass', 'other-pass'
 
 out = Path(sys.argv[1])
 out.mkdir(parents=True, exist_ok=True)
@@ -20,7 +24,7 @@ while len(days) < 10:
 
 episodes = []
 for d in days:
-    shutil.copy(base, out / f'{d}.mp3')
+    (out / f'{d}.enc').write_bytes(seal(base.read_bytes(), PASS))
     items = [{
         'title': f'{d} 기사 {i + 1}',
         'source': 'ZDNet 코리아' if i == 4 else 'SBS',
@@ -29,5 +33,13 @@ for d in days:
         'kind': 'dev' if i == 4 else 'news',
         'solo': i == 3,
     } for i in range(5)]
-    episodes.append({'id': d, 'file': f'{d}.mp3', 'duration': 300, 'items': items})
-(out / 'index.json').write_text(json.dumps({'episodes': episodes}, ensure_ascii=False), encoding='utf-8')
+    episodes.append({'id': d, 'file': f'{d}.enc', 'duration': 300, 'items': items})
+
+def index(name, chosen, passphrase=PASS):
+    (out / f'{name}.enc').write_bytes(seal(json.dumps({'episodes': chosen}, ensure_ascii=False).encode(), passphrase))
+
+
+index('all', episodes)
+index('without-today', episodes[1:])
+index('newest-three', episodes[:3])
+index('other-pass', episodes, OTHER)

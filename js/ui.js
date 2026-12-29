@@ -3,13 +3,14 @@
 import {
     state,
     getPlayingIndex,
+    getArticleIndex,
     getProgress,
     getProgressPercent,
     isFinished
 } from './store.js';
 import { UI } from './dom.js';
 import { ICONS, CONFIG } from './config.js';
-import { escapeHtml, formatDate, formatTime } from './util.js';
+import { escapeHtml, formatDate, formatTime, todayId } from './util.js';
 
 // --- 목록 ---
 
@@ -20,22 +21,67 @@ export function renderPodcasts() {
         const li = document.createElement('li');
         li.className = 'podcast-item';
         li.dataset.index = String(index);
+        li.dataset.id = episode.id;
 
         li.innerHTML = `
-            <div class="podcast-info">
-                <div class="podcast-date">${escapeHtml(formatDate(episode.dateISO))}</div>
-                <div class="podcast-title">${escapeHtml(episode.title)}</div>
-                <div class="episode-progress">${progressHTML(episode)}</div>
+            <div class="podcast-head">
+                <div class="podcast-info">
+                    <div class="podcast-date">${escapeHtml(formatDate(episode.dateISO))}</div>
+                    <div class="podcast-title when-closed">${escapeHtml(`${episode.items[0].title} 외 ${episode.items.length - 1}건`)}</div>
+                    <div class="podcast-title when-open">${formatTime(episode.duration)} · 기사 ${episode.items.length}개</div>
+                    <div class="episode-progress">${progressHTML(episode)}</div>
+                </div>
+                <button class="more-button" aria-label="기사 목록">${ICONS.MORE}</button>
+                <button class="play-button" aria-label="재생">${ICONS.PLAY}</button>
             </div>
-            <button class="play-button" data-action="play" data-index="${index}" aria-label="재생">
-                ${ICONS.PLAY}
-            </button>
+            <ol class="articles">${episode.items.map(articleHTML).join('')}</ol>
         `;
 
         UI.podcastList.appendChild(li);
+        showArticles(li, state.opened.has(episode.id));
     });
 
     updateRowStates();
+}
+
+function articleHTML(item, index) {
+    return `
+        <li class="article">
+            <button class="article-button" data-article="${index}">${escapeHtml(item.title)}</button>
+            <span class="article-source">${escapeHtml(item.source)}${item.solo ? ' 단독 확인' : ''}</span>
+            <a class="article-link" href="${escapeHtml(item.url)}" target="_blank" rel="noopener" aria-label="원문 보기">${ICONS.LINK}</a>
+        </li>
+    `;
+}
+
+function showArticles(li, open) {
+    li.classList.toggle('open', open);
+    li.querySelector('.more-button').setAttribute('aria-expanded', String(open));
+}
+
+export function toggleArticles(episode) {
+    if (!state.opened.delete(episode.id)) state.opened.add(episode.id);
+    showArticles(UI.podcastList.querySelector(`[data-id="${episode.id}"]`), state.opened.has(episode.id));
+}
+
+export function updateNotice() {
+    const weekend = [0, 6].includes(new Date().getDay());
+    UI.notice.textContent = weekend ? '주말에는 방송이 없습니다' : '오늘 방송이 아직 없습니다';
+    UI.notice.hidden = state.episodes[0]?.id === todayId();
+}
+
+// --- 잠금 ---
+
+export function showLock() {
+    state.episodes = [];
+    UI.podcastList.innerHTML = '';
+    UI.notice.hidden = true;
+    UI.loading.classList.remove('active');
+    UI.lock.hidden = false;
+}
+
+export function hideLock() {
+    UI.lock.hidden = true;
 }
 
 function progressHTML(episode) {
@@ -79,6 +125,8 @@ export function updateRowStates() {
         }
     }
 
+    updateArticle();
+
     // 하단 바 중앙 재생/일시정지 버튼 (버퍼링 중이 아닐 때만 아이콘 반영)
     if (UI.playPauseBtn && !UI.playPauseBtn.classList.contains('buffering')) {
         UI.playPauseBtn.innerHTML = playing ? ICONS.PAUSE : ICONS.PLAY;
@@ -88,15 +136,31 @@ export function updateRowStates() {
 
 // --- 플레이어 바 ---
 
-export function showPlayerControls(episode) {
-    UI.playerControls.classList.add('active');
-    updatePlayerBar(episode);
-    document.body.style.paddingBottom = `calc(${UI.playerControls.offsetHeight + 30}px + env(safe-area-inset-bottom))`;
+/** 목록과 재생 바에 지금 듣는 기사를 보인다 */
+export function updateArticle() {
+    const { playing } = state;
+    const index = playing ? getArticleIndex() : -1;
+    UI.podcastList.querySelectorAll('.article').forEach((li) => {
+        const on = index >= 0 && li.closest('.podcast-item').dataset.id === playing.id && li.querySelector('.article-button').dataset.article === String(index);
+        li.classList.toggle('playing', on);
+    });
+    if (playing) {
+        UI.currentProgram.textContent = playing.items[index].title;
+        UI.currentDate.textContent = `${formatDate(playing.dateISO)} · ${index + 1}/${playing.items.length}`;
+    }
 }
 
-export function updatePlayerBar(episode) {
-    UI.currentProgram.textContent = '출근길 방송';
-    UI.currentDate.textContent = formatDate(episode.dateISO);
+export function updateDateButtons() {
+    const index = getPlayingIndex();
+    UI.prevBtn.disabled = index < 0 || index === state.episodes.length - 1;
+    UI.nextBtn.disabled = index <= 0;
+}
+
+export function showPlayerControls() {
+    UI.playerControls.classList.add('active');
+    updateArticle();
+    updateDateButtons();
+    document.body.style.paddingBottom = `calc(${UI.playerControls.offsetHeight + 30}px + env(safe-area-inset-bottom))`;
 }
 
 /** 버퍼링(로딩) 상태 표시 — 중앙 버튼에 스피너 */

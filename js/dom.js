@@ -8,6 +8,11 @@ export function initUI() {
         error: document.getElementById('error'),
         errorMessage: document.getElementById('errorMessage'),
         errorRetry: document.getElementById('errorRetry'),
+        notice: document.getElementById('notice'),
+        lock: document.getElementById('lock'),
+        passphrase: document.getElementById('passphrase'),
+        showPassphrase: document.getElementById('showPassphrase'),
+        lockMessage: document.getElementById('lockMessage'),
         podcastList: document.getElementById('podcastList'),
         audioPlayer: document.getElementById('audioPlayer'),
         playerControls: document.getElementById('playerControls'),
@@ -21,9 +26,11 @@ export function initUI() {
         themeBtn: document.getElementById('themeBtn'),
         refreshBtn: document.getElementById('refreshBtn'),
         prevBtn: document.getElementById('prevBtn'),
+        prevArticleBtn: document.getElementById('prevArticleBtn'),
         back15Btn: document.getElementById('back15Btn'),
         playPauseBtn: document.getElementById('playPauseBtn'),
         fwd15Btn: document.getElementById('fwd15Btn'),
+        nextArticleBtn: document.getElementById('nextArticleBtn'),
         nextBtn: document.getElementById('nextBtn')
     });
 }

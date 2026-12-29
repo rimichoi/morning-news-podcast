@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f2f7">
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">
-    <meta name="description" content="아침뉴스 팟캐스트 플레이어">
+    <meta name="description" content="평일 아침 15분 기사 방송">
     <link rel="manifest" href="manifest.json">
     <link rel="icon" href="icon.png" type="image/png">
     <link rel="apple-touch-icon" href="icon.png">
@@ -14,9 +14,9 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="아침뉴스">
+    <meta name="apple-mobile-web-app-title" content="출근길 방송">
 
-    <title>아침뉴스 팟캐스트</title>
+    <title>출근길 방송</title>
 
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
@@ -24,7 +24,7 @@
 </head>
 <body>
 <div class="header">
-    <h1>아침뉴스</h1>
+    <h1>출근길 방송</h1>
     <div class="header-controls">
         <span class="header-subtitle">평일 아침 15분</span>
         <button class="icon-toggle" id="themeBtn" aria-label="다크 모드">🌙</button>
@@ -37,11 +37,20 @@
     <span id="errorMessage"></span>
     <button id="errorRetry" class="retry-btn">다시 시도</button>
 </div>
-<div id="loading" class="loading active">
+<div id="loading" class="loading">
     <div class="spinner"></div>
     <div>데이터를 불러오는 중입니다...</div>
 </div>
 
+<form id="lock" class="lock" hidden>
+    <label for="passphrase">암호</label>
+    <input id="passphrase" type="password" autocomplete="current-password" required aria-describedby="lockMessage">
+    <label class="show-passphrase"><input id="showPassphrase" type="checkbox">암호 보기</label>
+    <p id="lockMessage" role="status">이 폰에서는 처음 한 번만 입력합니다.</p>
+    <button type="submit">방송 열기</button>
+</form>
+
+<p id="notice" class="notice" hidden></p>
 <ul id="podcastList" class="podcast-list"></ul>
 
 <div id="playerControls" class="player-controls">
@@ -57,11 +66,14 @@
         <span class="time-display" id="timeDisplay">0:00 / 0:00</span>
     </div>
     <div class="playback-controls">
-        <button class="nav-button" id="prevBtn" aria-label="이전 회차">
+        <button class="nav-button" id="prevBtn" aria-label="이전 날짜 방송">
             <svg viewBox="0 0 24 24" width="24" height="24">
                 <path fill="currentColor" d="M6 6h2v12H6V6z"/>
                 <path fill="currentColor" d="M9.5 12l8.5 6V6l-8.5 6z"/>
             </svg>
+        </button>
+        <button class="nav-button" id="prevArticleBtn" aria-label="이전 기사">
+            <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 18V6l-8.5 6 8.5 6zM20.5 18V6L12 12l8.5 6z"/></svg>
         </button>
         <button class="skip-button" id="back15Btn" aria-label="15초 뒤로">
             <svg viewBox="0 0 24 24" width="22" height="22">
@@ -78,7 +90,10 @@
             </svg>
             <span class="skip-label">15</span>
         </button>
-        <button class="nav-button" id="nextBtn" aria-label="다음 회차">
+        <button class="nav-button" id="nextArticleBtn" aria-label="다음 기사">
+            <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 6v12l8.5-6L12 6zM3.5 6v12l8.5-6-8.5-6z"/></svg>
+        </button>
+        <button class="nav-button" id="nextBtn" aria-label="다음 날짜 방송">
             <svg viewBox="0 0 24 24" width="24" height="24">
                 <path fill="currentColor" d="M16 6h2v12h-2V6z"/>
                 <path fill="currentColor" d="M6 18l8.5-6L6 6v12z"/>
