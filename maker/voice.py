@@ -11,13 +11,12 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 from pathlib import Path
 
-from maker.config import STATE
+from maker.config import DEV, NEWS, STATE
 
 GAP = 0.8
 TRIES = 3
-FULL = 15
+FULL = NEWS + DEV
 LENGTH = (14 * 60, 16 * 60)
-DEV_MAX = 5 * 60
 # 이보다 바꾸면 말투가 어색하게 들린다
 SPEED = (0.93, 1.07)
 TTS = 'mlx-community/VoxCPM2-8bit'
@@ -188,8 +187,8 @@ def _serve():
 
 # --- 길이 맞추기와 잇기 ---
 
-def _total(clips, speed=1):
-    return sum(c.seconds for c in clips) / speed + GAP * (len(clips) - 1)
+def _total(clips):
+    return sum(c.seconds for c in clips) + GAP * (len(clips) - 1)
 
 
 def _needed_speed(clips):
@@ -201,32 +200,21 @@ def _needed_speed(clips):
     return sum(c.seconds for c in clips) / (target - GAP * (len(clips) - 1))
 
 
-def _cap(dev, speed=1):
-    while dev and _total(dev, speed) > DEV_MAX:
-        dev = dev[:-1]
-    return dev
-
-
-def fit(news, dev, rewrite):
+def fit(clips, rewrite):
     """방송에 넣을 소리와 속도. rewrite(clip, 'longer'|'shorter') 는 다시 만든 소리나 None 을 준다."""
-    dev, asked = _cap(dev), set()
-    while len(news) + len(dev) == FULL:
-        clips = news + dev
+    if len(clips) < FULL:
+        return clips, 1
+    asked = set()
+    while True:
         speed = _needed_speed(clips)
         left = [c for c in clips if c.id not in asked]
         if SPEED[0] <= speed <= SPEED[1] or not left:
-            speed = min(max(speed, SPEED[0]), SPEED[1])
-            if len(_cap(dev, speed)) == len(dev):
-                return clips, speed
-            dev = dev[:-1]
-            continue
+            return clips, min(max(speed, SPEED[0]), SPEED[1])
         short = speed < 1
         old = (min if short else max)(left, key=lambda c: c.seconds)
         asked.add(old.id)
         if new := rewrite(old, 'longer' if short else 'shorter'):
-            news, dev = ([new if c.id == old.id else c for c in group] for group in (news, dev))
-            dev = _cap(dev)
-    return news + dev, 1
+            clips = [new if c.id == old.id else c for c in clips]
 
 
 def length(path):

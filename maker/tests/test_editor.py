@@ -10,8 +10,8 @@ from maker.feeds import Article
 
 
 def article(n, source='sbs', title=None, body='본문'):
-    kind = 'dev' if source in ('zdnet', 'geeknews', 'etnews', 'aitimes') else 'news'
-    return Article(f'{source}{n}', source, kind, source in ('sbs', 'zdnet'), title or f'{source} 제목 {n}', body,
+    kind = 'dev' if source in ('zdnet', 'yozm', 'geeknews', 'etnews', 'aitimes') else 'news'
+    return Article(f'{source}{n}', source, kind, source in ('sbs', 'zdnet', 'yozm'), title or f'{source} 제목 {n}', body,
                    f'https://{source}.kr/{n}', '2026-12-28T07:00:00+09:00', '2026-12-28T07:50:00+09:00')
 
 
@@ -57,7 +57,7 @@ class Rank(unittest.TestCase):
         got = editor.rank(self.news, [], FakeAsk(picks(('A1', ['B1']), ('A1', [])), NONE))
         self.assertEqual(len(got), 1)
 
-    def test_dev_may_be_fewer_than_five_and_is_never_solo(self):
+    def test_dev_may_be_few_and_is_never_solo(self):
         dev = [article(1, 'zdnet'), article(2, 'zdnet'), article(1, 'geeknews')]
         got = editor.rank(self.news + dev, [], FakeAsk(picks(('A1', ['B1'])), picks(('A1', ['B1']), ('A2', []))))
         self.assertEqual([(p.article.id, p.solo) for p in got if p.article.kind == 'dev'], [('zdnet1', False), ('zdnet2', False)])
@@ -66,6 +66,11 @@ class Rank(unittest.TestCase):
         ask = FakeAsk(picks(('A1', ['B1'])), NONE)
         editor.rank(self.news + [article(1, 'zdnet')], [], ask)
         self.assertIn('sbs 제목 1\n', ask.prompts[1].split('<이미 고른 기사>\n')[1])
+
+    def test_candidates_show_their_source(self):
+        ask = FakeAsk(NONE)
+        editor.rank([article(1, 'yozm')], [], ask)
+        self.assertIn('| yozm |', ask.prompts[0].split('<후보>')[1])
 
     def test_past_event_is_excluded(self):
         ask = FakeAsk(NONE, NONE)
@@ -77,8 +82,8 @@ class Rank(unittest.TestCase):
 
 
 SOURCE = '서울시는 내년 3월부터 버스 요금을 1500원에서 1700원으로 올린다고 28일 밝혔다. 청소년 요금은 그대로다. 시장은 "더는 미룰 수 없는 어려운 결정이었다"고 말했다.'
-FILL = '에스비에스 보도입니다. ' + '버스를 타는 값이 봄부터 이백 원 오릅니다. ' * 20
-GOOD = {'title': '버스 요금 인상', 'display': 'SBS 보도입니다. 버스 요금이 1700원이 됩니다.', 'speech': FILL}
+FILL = '버스를 타는 값이 봄부터 이백 원 오릅니다. ' * 14
+GOOD = {'title': '버스 요금 인상', 'display': '버스 요금이 1700원이 됩니다.', 'speech': FILL}
 
 
 class Write(unittest.TestCase):
@@ -103,6 +108,9 @@ class Write(unittest.TestCase):
         # 음성 엔진이 일흔한 명을 '이르는 한 명'으로 읽는다
         self.assert_rewritten({'speech': FILL + '모두 일흔한 명입니다.'}, '일흔한')
         self.assertIsNotNone(editor.write(self.pick, FakeAsk({**GOOD, 'speech': FILL + '모두 스물세 명입니다.'})))
+
+    def test_source_name_is_not_spoken(self):
+        self.assert_rewritten({'display': 'SBS 보도에 따르면 버스 요금이 1700원이 됩니다.'}, '매체 이름')
 
     def test_length_is_checked(self):
         self.assert_rewritten({'speech': '짧습니다.'}, '5자')
@@ -155,9 +163,11 @@ class Verify(unittest.TestCase):
         self.assertEqual(problems, ['요금이 다름', '읽는 글은 1800원'])
 
     def test_made_up_evidence_is_a_problem(self):
-        problems, _, _ = self.run_verify({
-            'sentences': [{'sentence': '가', 'evidence': '원문에 없는 문장', 'ok': True, 'problem': ''}], 'mismatches': []})
-        self.assertEqual(len(problems), 1)
+        for evidence in ('원문에 없는 문장', ''):
+            with self.subTest(evidence):
+                problems, _, _ = self.run_verify({
+                    'sentences': [{'sentence': '가', 'evidence': evidence, 'ok': True, 'problem': ''}], 'mismatches': []})
+                self.assertEqual(len(problems), 1)
 
 
 class Ask(unittest.TestCase):

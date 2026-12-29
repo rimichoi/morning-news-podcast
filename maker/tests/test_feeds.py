@@ -57,6 +57,18 @@ class Parse(unittest.TestCase):
         a, = feeds.parse('etnews', rss(item(link='https://www.etnews.com/20261228000276', guid='20261228000276')))
         self.assertEqual(a.url, 'https://www.etnews.com/20261228000276')
 
+    def test_magazine_bodies_are_cleaned(self):
+        c = chr(0x24D2)
+        for source, body in {
+            'yozm': f'&lt;![CDATA[&lt;b&gt;&lt;p&gt;본문이다.&lt;/p&gt;&lt;p&gt;{c}요즘IT의 모든 콘텐츠는 저작권법의 보호를 받는 바, 무단 전재와 복사, 배포 등을 금합니다.&lt;/p&gt;]]&gt;',
+            'tech42': '&lt;h5&gt;본문이다.&lt;/h5&gt;'}.items():
+            xml = rss('<item><title>가</title><link>https://a.kr/1</link>'
+                      f'<content:encoded>{body}</content:encoded></item>')
+            self.assertEqual(feeds.parse(source, xml)[0].body, '본문이다.')
+
+    def test_missing_date_is_empty(self):
+        self.assertEqual(feeds.parse('yozm', rss(item(date='')))[0].published, '')
+
     def test_kind_and_base_come_from_feed(self):
         self.assertEqual([(a.kind, a.base) for s in ('sbs', 'newsis', 'zdnet', 'geeknews') for a in feeds.parse(s, rss(item()))],
                          [('news', True), ('news', False), ('dev', True), ('dev', False)])
@@ -126,24 +138,34 @@ class Collect(unittest.TestCase):
         self.collect(NOW, {FEEDS[0].url: rss(old + item(2))})
         self.assertEqual([a.title for a in feeds.since(NOW - timedelta(days=1), self.state)], ['제목 2'])
 
+    def test_undated_article_is_dated_when_first_seen(self):
+        yozm = next(f.url for f in FEEDS if f.source == 'yozm')
+        self.collect(NOW, {yozm: rss(item(1, date=''))})
+        self.assertEqual([a.published for a in feeds.since(NOW - timedelta(days=1), self.state)], [NOW.isoformat()])
+
+    def test_magazine_articles_stay_for_a_week(self):
+        tech42 = next(f.url for f in FEEDS if f.source == 'tech42')
+        dated = lambda n, days: item(n, f'<pubDate>{NOW - timedelta(days=days):%Y-%m-%d %H:%M:%S}</pubDate>')
+        self.collect(NOW, {tech42: rss(dated(1, 5) + dated(2, 8)), FEEDS[0].url: rss(dated(3, 5))})
+        self.assertEqual([a.title for a in feeds.candidates(NOW + timedelta(hours=1), NOW + timedelta(hours=2), self.state)], ['제목 1'])
+
     def test_prune_keeps_articles_after_cutoff(self):
+        for d in reversed(range(12)):
+            self.collect(NOW - timedelta(days=d), {FEEDS[0].url: rss(item(d, date=f'<pubDate>{NOW - timedelta(days=d, hours=1):%Y-%m-%d %H:%M:%S}</pubDate>'))})
+        cutoff = NOW - timedelta(days=9)
+        feeds.prune(cutoff, NOW, self.state)
+        self.assertEqual(len(feeds.since(cutoff, self.state)), 9)
+
+    def test_prune_keeps_a_week_so_old_items_are_not_new_again(self):
         for d in reversed(range(9)):
             self.collect(NOW - timedelta(days=d), {FEEDS[0].url: rss(item(d, date=f'<pubDate>{NOW - timedelta(days=d, hours=1):%Y-%m-%d %H:%M:%S}</pubDate>'))})
-        cutoff = NOW - timedelta(days=6)
-        feeds.prune(cutoff, NOW, self.state)
-        self.assertEqual(len(feeds.since(cutoff, self.state)), 6)
-        self.assertEqual(len(list((self.state / 'articles').iterdir())), 7)
-
-    def test_prune_keeps_three_days_so_old_items_are_not_new_again(self):
-        for d in reversed(range(5)):
-            self.collect(NOW - timedelta(days=d), {FEEDS[0].url: rss(item(d, date=f'<pubDate>{NOW - timedelta(days=d, hours=1):%Y-%m-%d %H:%M:%S}</pubDate>'))})
         feeds.prune(NOW, NOW, self.state)
-        self.assertEqual(len(list((self.state / 'articles').iterdir())), 4)
+        self.assertEqual(len(list((self.state / 'articles').iterdir())), 8)
 
 
 class Config(unittest.TestCase):
     def test_only_agreed_sources(self):
-        self.assertEqual({f.source for f in FEEDS}, {'sbs', 'newsis', 'khan', 'donga', 'zdnet', 'geeknews', 'etnews', 'aitimes'})
+        self.assertEqual({f.source for f in FEEDS}, {'sbs', 'newsis', 'khan', 'donga', 'zdnet', 'yozm', 'tech42', 'geeknews', 'etnews', 'aitimes'})
         self.assertIsInstance(FEEDS[0], Feed)
 
 
