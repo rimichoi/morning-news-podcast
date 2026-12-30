@@ -12,7 +12,7 @@ from pathlib import Path
 
 from maker.config import DEV, NEWS, STATE
 
-GAP = 0.8
+GAP = 1.5
 TRIES = 3
 FULL = NEWS + DEV
 LENGTH = (14 * 60, 16 * 60)

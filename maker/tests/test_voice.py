@@ -135,7 +135,7 @@ class Fit(unittest.TestCase):
                 self.assertIn(speed, (0.93, 1.07))
 
     def test_rewritten_clip_is_used(self):
-        clips, _ = voice.fit([clip('short', 10), *items(21, 36, 'n')], lambda c, way: clip(c.id, 45))
+        clips, _ = voice.fit([clip('short', 10), *items(21, 35, 'n')], lambda c, way: clip(c.id, 45))
         self.assertEqual(clips[0].seconds, 45)
 
     def test_fewer_items_are_not_stretched(self):
@@ -161,7 +161,7 @@ class Join(unittest.TestCase):
         return [0.0, *(float(x) for x in re.findall(r'silence_end: ([\d.]+)', log))]
 
     def test_starts_match_final_file(self):
-        for speed, want in ((1, [0, 10.8]), (1.05, [0, 10 / 1.05 + 0.8])):
+        for speed, want in ((1, [0, 11.5]), (1.05, [0, 10 / 1.05 + 1.5])):
             with self.subTest(speed):
                 out = self.dir / 'out.mp3'
                 duration, starts = voice.join([self.tone('a', 10), self.tone('b', 20)], out, speed)
