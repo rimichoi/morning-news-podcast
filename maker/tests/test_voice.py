@@ -112,15 +112,15 @@ class Fit(unittest.TestCase):
         self.fail('다시 쓰면 안 된다')
 
     def test_good_length_is_left_alone(self):
-        clips, speed = voice.fit(items(22, 40, 'n'), self.no_rewrite)
-        self.assertEqual((len(clips), speed), (22, 1))
+        clips, speed = voice.fit(items(14, 40, 'n'), self.no_rewrite)
+        self.assertEqual((len(clips), speed), (14, 1))
 
-    def test_full_show_fits_14_to_16(self):
-        for total in (800, 1010):
+    def test_full_show_fits_9_to_11(self):
+        for total in (520, 690):
             with self.subTest(total):
-                clips, speed = voice.fit(items(22, (total - 21 * voice.GAP) / 22, 'n'), self.no_rewrite)
+                clips, speed = voice.fit(items(14, (total - 13 * voice.GAP) / 14, 'n'), self.no_rewrite)
                 self.assertTrue(0.93 <= speed <= 1.07)
-                self.assertTrue(840 <= self.total(clips, speed) <= 960)
+                self.assertTrue(540 <= self.total(clips, speed) <= 660)
 
     def test_out_of_speed_range_asks_rewrite_once(self):
         for seconds, way in ((30, 'longer'), (52, 'shorter')):
@@ -130,17 +130,17 @@ class Fit(unittest.TestCase):
                 def rewrite(c, direction):
                     asked.append((c.id, direction))
                     return None
-                clips, speed = voice.fit(items(22, seconds, 'n'), rewrite)
-                self.assertEqual(asked, [(f'n{i}', way) for i in range(22)])
+                clips, speed = voice.fit(items(14, seconds, 'n'), rewrite)
+                self.assertEqual(asked, [(f'n{i}', way) for i in range(14)])
                 self.assertIn(speed, (0.93, 1.07))
 
     def test_rewritten_clip_is_used(self):
-        clips, _ = voice.fit([clip('short', 10), *items(21, 35, 'n')], lambda c, way: clip(c.id, 45))
+        clips, _ = voice.fit([clip('short', 10), *items(13, 36, 'n')], lambda c, way: clip(c.id, 45))
         self.assertEqual(clips[0].seconds, 45)
 
     def test_fewer_items_are_not_stretched(self):
-        clips, speed = voice.fit(items(18, 40, 'n'), self.no_rewrite)
-        self.assertEqual((len(clips), speed), (18, 1))
+        clips, speed = voice.fit(items(11, 40, 'n'), self.no_rewrite)
+        self.assertEqual((len(clips), speed), (11, 1))
 
 
 class Join(unittest.TestCase):

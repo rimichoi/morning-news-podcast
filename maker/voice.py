@@ -15,7 +15,7 @@ from maker.config import DEV, NEWS, STATE
 GAP = 1.5
 TRIES = 3
 FULL = NEWS + DEV
-LENGTH = (14 * 60, 16 * 60)
+LENGTH = (9 * 60, 11 * 60)
 # 이보다 바꾸면 말투가 어색하게 들린다
 SPEED = (0.93, 1.07)
 TTS = 'mlx-community/VoxCPM2-8bit'
@@ -191,9 +191,12 @@ def _serve():
     from mlx_audio.stt.utils import load_model as load_asr
     from mlx_audio.tts.utils import load_model as load_tts
     tts, asr = load_tts(TTS), load_asr(ASR)
+    # 기준 음성에 이어 읽게 하지 않으면 기사마다 목소리 높이가 달라진다
+    sample = str(STATE / 'voice-ref.wav')
+    voice = {'ref_audio': sample, 'prompt_audio': sample, 'prompt_text': (STATE / 'voice-ref.txt').read_text(encoding='utf-8').strip()}
     for line in sys.stdin:
         request = json.loads(line)
-        parts = list(tts.generate(request['text'], ref_audio=str(STATE / 'voice-ref.wav')))
+        parts = list(tts.generate(request['text'], **voice))
         audio = np.concatenate([np.array(p.audio).reshape(-1) for p in parts])
         rate = getattr(parts[0], 'sample_rate', None) or tts.sample_rate
         soundfile.write(request['path'], audio, rate)

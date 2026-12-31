@@ -109,7 +109,7 @@ class Make(Fake):
         self.assertEqual(self.run_make(), 0)
         episode, = self.index()
         self.assertEqual(episode['id'], '2026-12-29')
-        self.assertEqual([i['kind'] for i in episode['items']], ['news'] * 12 + ['dev'] * 10)
+        self.assertEqual([i['kind'] for i in episode['items']], ['news'] * 8 + ['dev'] * 6)
         # 비교 일치가 넉넉하면 단독 기사는 쓰지 않는다
         self.assertEqual({i['solo'] for i in episode['items']}, {False})
         self.assertEqual({k: episode['items'][1][k] for k in ('title', 'source', 'url', 'start')},
@@ -139,7 +139,7 @@ class Make(Fake):
         def broken(*args):
             raise RuntimeError('이어 붙이다 멈춤')
         self.assertEqual(self.run_make(join=broken), 1)
-        self.assertEqual(len(self.said), 22)
+        self.assertEqual(len(self.said), 14)
         self.said.clear()
         self.ask_error = AssertionError('다시 부르면 안 된다')
         self.assertEqual(self.run_make(TUESDAY + timedelta(minutes=30)), 0)
@@ -245,19 +245,19 @@ class Make(Fake):
         titles = [i['title'] for i in self.index()[0]['items']]
         self.assertIn('sbs 기사 1 요약', titles)
         self.assertNotIn('sbs 기사 2 요약', titles)
-        self.assertIn('sbs 기사 13 요약', titles)
+        self.assertIn('sbs 기사 9 요약', titles)
 
     def test_write_or_speak_none_uses_next_pick(self):
         feeds.collect(TUESDAY - timedelta(minutes=10), self.opener, self.state, 0)
         self.no_script, self.unheard = {'sbs 기사 1'}, {self.id_of('sbs', 2)}
         self.assertEqual(self.run_make(), 0)
-        self.assertEqual([i['title'] for i in self.index()[0]['items'][:12]], [f'sbs 기사 {n} 요약' for n in range(3, 15)])
+        self.assertEqual([i['title'] for i in self.index()[0]['items'][:8]], [f'sbs 기사 {n} 요약' for n in range(3, 11)])
 
     def test_feed_failure_still_publishes(self):
         feeds.collect(TUESDAY - timedelta(hours=2), self.opener, self.state, 0)
         self.feeds[ZDNET] = OSError('HTTP Error 500')
         self.assertEqual(self.run_make(), 0)
-        self.assertEqual(sum(i['kind'] == 'dev' for i in self.index()[0]['items']), 10)
+        self.assertEqual(sum(i['kind'] == 'dev' for i in self.index()[0]['items']), 6)
 
     def test_length_out_of_range_publishes_and_alerts(self):
         self.seconds = 30.0
@@ -331,40 +331,43 @@ class Make(Fake):
 
 
 class FewMatched(Fake):
-    matched, solo = 9, 5
+    matched, solo = 6, 5
 
     def test_solo_fills_shortage_after_matched(self):
         self.assertEqual(self.run_make(), 0)
-        self.assertEqual([i['solo'] for i in self.index()[0]['items'][:12]], [False] * 9 + [True] * 3)
+        self.assertEqual([i['solo'] for i in self.index()[0]['items'][:8]], [False] * 6 + [True] * 2)
 
 
-class ElevenNews(Fake):
-    matched, solo = 7, 4
+class FewDev(Fake):
+    dev = 2
 
-    def test_ten_or_more_news_still_goes_out(self):
+    def test_news_fills_missing_dev(self):
         self.assertEqual(self.run_make(), 0)
-        self.assertEqual(sum(i['kind'] == 'news' for i in self.index()[0]['items']), 11)
+        items = self.index()[0]['items']
+        self.assertEqual([i['kind'] for i in items], ['news'] * 12 + ['dev'] * 2)
+        self.assertEqual([i['title'] for i in items[:12]], [f'sbs 기사 {n} 요약' for n in range(1, 13)])
 
 
-class TenNews(Fake):
-    matched, solo = 7, 3
+class SevenNews(Fake):
+    matched, solo = 5, 2
 
-    def test_exactly_ten_goes_out(self):
+    def test_exactly_seven_goes_out(self):
         self.assertEqual(self.run_make(), 0)
+        self.assertEqual(sum(i['kind'] == 'news' for i in self.index()[0]['items']), 7)
 
 
 class TooFew(Fake):
-    matched, solo = 7, 2
+    matched, solo = 4, 2
 
     def test_news_shortage_stops_and_alerts(self):
         self.assertEqual(self.run_make(), 1)
         self.assertEqual(subprocess.run(['git', '-C', str(self.remote), 'branch'], capture_output=True).stdout, b'')
-        self.assertIn('9개', self.sent[0])
+        self.assertIn('6개', self.sent[0])
 
     def test_rerun_after_shortage_reads_new_articles(self):
         self.assertEqual(self.run_make(), 1)
         later = TUESDAY + timedelta(hours=1)
-        self.feeds = {SBS: feed('later', 9, later), NEWSIS: feed('later-newsis', 1, later)}
+        self.feeds = {SBS: feed('later', 7, later), NEWSIS: feed('later-newsis', 1, later)}
         self.assertEqual(self.run_make(later), 0)
 
 

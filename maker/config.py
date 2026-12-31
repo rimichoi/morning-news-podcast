@@ -3,8 +3,8 @@ from pathlib import Path
 from typing import NamedTuple
 
 KST = timezone(timedelta(hours=9))
-# 방송에 넣는 기사 수. 기사 하나가 40초쯤이라 모두 채우면 15분쯤이다
-NEWS, DEV = 12, 10
+# 방송에 넣는 기사 수. 기사 하나가 40초쯤이라 모두 채우면 10분쯤이다. 개발·AI 가 모자라면 시사로 채운다
+NEWS, DEV = 8, 6
 STATE = Path.home() / 'Library/Application Support/morning-brief'
 
 

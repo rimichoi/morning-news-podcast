@@ -26,7 +26,7 @@ from maker.files import load, save
 from maker.publish import GitError, Site, load_episodes
 
 # 시사가 이보다 적으면 올리지 않는다
-NEWS_MIN = 10
+NEWS_MIN = 7
 DUE = '08:50'
 NETWORK_WAIT, NETWORK_STEP = 300, 30
 PAST_DAYS = 5
@@ -180,10 +180,12 @@ class _Maker:
             self.done[clip.id] = (pick, script)
         return clip
 
-    def gather(self, picks, want):
-        clips, queue = [], list(picks)
+    def gather(self, queue, want):
+        clips = []
         while queue and len(clips) < want:
-            batch, queue = queue[:want - len(clips)], queue[want - len(clips):]
+            batch = queue[:want - len(clips)]
+            # 남은 후보는 개발·AI 가 모자랄 때 이어서 쓴다
+            del queue[:len(batch)]
             saved = {p.article.id: load(self._saved(p), None) for p in batch}
             with ThreadPoolExecutor(4) as pool:
                 scripts = list(pool.map(lambda p: None if saved[p.article.id] else _script(self.d, self.folder, p), batch))
@@ -224,12 +226,14 @@ def _make(now, d, site):
     (folder / 'clips').mkdir(parents=True, exist_ok=True)
     read_at, picks = _pick(d, now, folder)
     maker = _Maker(d, folder)
-    news = maker.gather([p for p in picks if p.article.kind == 'news'], NEWS)
+    more_news = [p for p in picks if p.article.kind == 'news']
+    news = maker.gather(more_news, NEWS)
     if len(news) < NEWS_MIN:
         # 다시 실행할 때 그 사이 나온 기사까지 새로 고른다
         (folder / 'picks.json').unlink()
         raise Stop(f'쓸 수 있는 시사 기사가 {len(news)}개뿐임')
     dev = maker.gather([p for p in picks if p.article.kind == 'dev'], DEV)
+    news += maker.gather(more_news, voice.FULL - len(news) - len(dev))
     clips, speed = voice.fit(news + dev, maker.rewrite)
     audio = folder / 'episode.mp3'
     duration, starts = d.join(clips, audio, speed)

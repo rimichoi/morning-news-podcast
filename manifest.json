@@ -1,7 +1,7 @@
 {
   "name": "출근길 방송",
   "short_name": "출근길 방송",
-  "description": "평일 아침 15분 기사 방송",
+  "description": "평일 아침 10분 기사 방송",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#f2f2f7",

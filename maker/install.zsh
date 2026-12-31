@@ -3,7 +3,7 @@
 set -e
 cd "${0:A:h}/.."
 state="$HOME/Library/Application Support/morning-brief"
-for need in config.json voice-ref.wav; do
+for need in config.json voice-ref.wav voice-ref.txt; do
   [[ -f "$state/$need" ]] || { print -u2 "없음: $state/$need (README '방송 만들기' 참고)"; exit 1 }
 done
 for tool in uv claude ffmpeg git; do
