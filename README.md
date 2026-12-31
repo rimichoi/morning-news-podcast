@@ -27,7 +27,7 @@
 
 ### 설치 (Apple Silicon Mac)
 
-`uv`, `ffmpeg`, 로그인한 Claude Code 가 필요합니다. `~/Library/Application Support/morning-brief/` 에 두 파일을 둡니다.
+`uv`, `ffmpeg`, 로그인한 Claude Code 가 필요합니다. `~/Library/Application Support/morning-brief/` 에 세 파일을 둡니다.
 
 - `voice-ref.wav`: 따라 할 목소리 견본
 - `voice-ref.txt`: 그 견본에서 읽은 글

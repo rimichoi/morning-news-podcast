@@ -71,8 +71,8 @@ class Fake(unittest.TestCase):
         at, starts = 0, []
         for c in clips:
             starts.append(round(at, 2))
-            at += c.seconds / speed + 0.8
-        return at - 0.8, starts
+            at += c.seconds / speed + 1.5
+        return at - 1.5, starts
 
     def read(self, sha, name):
         return subprocess.run(['git', '-C', str(self.remote), 'show', f'{sha}:{name}'], capture_output=True, check=True).stdout
@@ -113,7 +113,7 @@ class Make(Fake):
         # 비교 일치가 넉넉하면 단독 기사는 쓰지 않는다
         self.assertEqual({i['solo'] for i in episode['items']}, {False})
         self.assertEqual({k: episode['items'][1][k] for k in ('title', 'source', 'url', 'start')},
-                         {'title': 'sbs 기사 2 요약', 'source': 'SBS', 'url': 'https://sbs.kr/2', 'start': 40.8})
+                         {'title': 'sbs 기사 2 요약', 'source': 'SBS', 'url': 'https://sbs.kr/2', 'start': 41.5})
         self.assertEqual(self.sent, [])
 
     def test_weekend_and_holiday_do_nothing(self):

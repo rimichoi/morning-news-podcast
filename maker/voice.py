@@ -192,8 +192,9 @@ def _serve():
     from mlx_audio.tts.utils import load_model as load_tts
     tts, asr = load_tts(TTS), load_asr(ASR)
     # 기준 음성에 이어 읽게 하지 않으면 기사마다 목소리 높이가 달라진다
+    # 모델은 prompt_text 뒤에 기사를 그대로 붙이므로 끝에 공백이 있어야 한다
     sample = str(STATE / 'voice-ref.wav')
-    voice = {'ref_audio': sample, 'prompt_audio': sample, 'prompt_text': (STATE / 'voice-ref.txt').read_text(encoding='utf-8').strip()}
+    voice = {'ref_audio': sample, 'prompt_audio': sample, 'prompt_text': (STATE / 'voice-ref.txt').read_text(encoding='utf-8').strip() + ' '}
     for line in sys.stdin:
         request = json.loads(line)
         parts = list(tts.generate(request['text'], **voice))
